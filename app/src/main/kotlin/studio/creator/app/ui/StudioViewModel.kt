@@ -7,6 +7,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import studio.creator.app.ai.AiClient
+import studio.creator.app.ai.AiFetchResult
+import studio.creator.app.ai.AiSettingsStore
 import studio.creator.app.audio.PcmDecoder
 import studio.creator.app.audio.PcmFile
 import studio.creator.app.audio.PreviewAudioPlayer
@@ -54,6 +57,10 @@ import studio.creator.core.model.TimelineOps
 import studio.creator.core.model.Track
 import studio.creator.core.model.TrackKind
 import studio.creator.core.model.UndoStack
+import studio.creator.core.model.ai.AiConfigOps
+import studio.creator.core.model.ai.AiFeature
+import studio.creator.core.model.ai.AiProviderConfig
+import studio.creator.core.model.ai.AiSettings
 import studio.creator.core.model.parseRate
 import studio.creator.core.project.ProjectRepository
 import studio.creator.core.project.ProjectSummary
@@ -129,6 +136,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val _trash = MutableStateFlow<List<ProjectSummary>>(emptyList())
     val trash: StateFlow<List<ProjectSummary>> = _trash.asStateFlow()
 
+    private val aiStore = AiSettingsStore(File(application.filesDir, "studio/ai/providers.json"))
+    private val _aiSettings = MutableStateFlow(AiSettings())
+    val aiSettings: StateFlow<AiSettings> = _aiSettings.asStateFlow()
+    private val _aiBusyIds = MutableStateFlow<Set<String>>(emptySet())
+    val aiBusyIds: StateFlow<Set<String>> = _aiBusyIds.asStateFlow()
+    private val _aiMessage = MutableStateFlow<String?>(null)
+    val aiMessage: StateFlow<String?> = _aiMessage.asStateFlow()
+
     private val _editor = MutableStateFlow<EditorUiState?>(null)
     val editor: StateFlow<EditorUiState?> = _editor.asStateFlow()
 
@@ -141,6 +156,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         refreshProjects()
+        viewModelScope.launch {
+            _aiSettings.value = withContext(Dispatchers.IO) { aiStore.load() }
+        }
     }
 
     // ---------------------------------------------------------------- projects
@@ -272,6 +290,68 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             withContext(Dispatchers.IO) { repository.purgeTrash() }
             refreshProjects()
+        }
+    }
+
+    // ---------------------------------------------------------------- AI providers
+
+    private fun persistAi(settings: AiSettings) {
+        _aiSettings.value = settings
+        viewModelScope.launch(Dispatchers.IO) { runCatching { aiStore.save(settings) } }
+    }
+
+    fun clearAiMessage() {
+        _aiMessage.value = null
+    }
+
+    fun saveAiProvider(provider: AiProviderConfig) {
+        persistAi(AiConfigOps.upsert(_aiSettings.value, provider))
+        _aiMessage.value = "Saved ${provider.name}."
+    }
+
+    fun deleteAiProvider(id: String) {
+        val name = _aiSettings.value.providers.firstOrNull { it.id == id }?.name
+        persistAi(AiConfigOps.remove(_aiSettings.value, id))
+        _aiMessage.value = if (name != null) "Deleted $name." else null
+    }
+
+    fun setAiProviderEnabled(id: String, enabled: Boolean) {
+        persistAi(AiConfigOps.setEnabled(_aiSettings.value, id, enabled))
+    }
+
+    fun assignAiModel(providerId: String, feature: AiFeature, model: String) {
+        val name = _aiSettings.value.providers.firstOrNull { it.id == providerId }?.name ?: return
+        persistAi(AiConfigOps.assignModel(_aiSettings.value, providerId, feature, model))
+        _aiMessage.value = "$name: ${feature.label} model set to $model."
+    }
+
+    /**
+     * Loads the live model list from the provider. Keys are tried in order; a key that returns
+     * 401, 403, 408, 429 or a 5xx is skipped and the next key is used.
+     */
+    fun refreshAiModels(providerId: String) {
+        val provider = _aiSettings.value.providers.firstOrNull { it.id == providerId } ?: return
+        val problem = AiConfigOps.validate(provider)
+        if (problem != null) {
+            _aiMessage.value = problem
+            return
+        }
+        if (providerId in _aiBusyIds.value) return
+        _aiBusyIds.update { it + providerId }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { AiClient.fetchModels(provider) }
+            when (result) {
+                is AiFetchResult.Success -> {
+                    persistAi(AiConfigOps.updateModels(_aiSettings.value, providerId, result.models, System.currentTimeMillis()))
+                    val via = if (result.attempts.size > 1) " Keys tried: " + result.attempts.joinToString("; ") + "." else ""
+                    _aiMessage.value = "Loaded ${result.models.size} models from ${provider.name}.$via"
+                }
+                is AiFetchResult.Failure -> {
+                    val tried = if (result.attempts.size > 1) " Tried: " + result.attempts.joinToString("; ") + "." else ""
+                    _aiMessage.value = "Could not load models from ${provider.name}: ${result.message}$tried"
+                }
+            }
+            _aiBusyIds.update { it - providerId }
         }
     }
 

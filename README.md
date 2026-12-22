@@ -4,7 +4,7 @@
 No subscription. No watermark. No upload. No export limits. Every feature is built in the open under
 Apache-2.0.
 
-> **Build status: 0.6.0 (early preview, active development).**
+> **Build status: 0.7.0 (early preview, active development).**
 > The planning engine, project storage, media import pipeline, GPU preview, preview audio and MP4
 > export are written. The editor is **not feature-complete yet**. See
 > [What works today](#what-works-today) and [Roadmap](#roadmap). Android-only code paths are compiled
@@ -22,7 +22,7 @@ Apache-2.0.
 Mobile video editors usually lock the useful tools behind a subscription, add a watermark, cap export
 quality, or upload your media to a server. Creator Studio takes the opposite position:
 
-- **Offline by design.** Projects and media live on the device. There is no account and no backend.
+- **Offline by design.** Projects and media live on the device. There is no account and no backend. The app uses the internet only when you add an AI provider and load its model list.
 - **Free, full feature set.** The goal is the whole professional toolkit (the "A to Z" list below)
   with no paywall and no watermark.
 - **Exact math instead of guesses.** Speed is stored as exact fractions (`2.652x` is `663/250`, not a
@@ -45,7 +45,7 @@ This repository implements the specification in `Android_Creator_Studio_Master_I
 
 | Item | Value |
 | --- | --- |
-| Current build | 0.6.0 (versionCode 7), debug APK only |
+| Current build | 0.7.0 (versionCode 8), debug APK only |
 | Package | `studio.creator.app` |
 | Platform | Android 8.0+ (API 26+), target/compile SDK 35 |
 | Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) |
@@ -153,8 +153,14 @@ into the APK but not yet run on a device.
 - Home screen (0.6.0): "New project" card opens a canvas picker (5 sizes, including 4:5), quick
   tools for Photo editor, Audio studio and Motion graphics, recent projects with a Delete action that
   moves to trash, and a Settings button. Honest "Soon" tiles mark Templates, AI studio and Auto edit.
-- Settings screen (0.6.0): storage summary and location text, project/trash counts, Empty trash,
-  autosave and history notes, version and license, and a plain note that AI tools are planned.
+- Settings screen: storage summary and location text, project/trash counts, Empty trash,
+  autosave and history notes, version and license.
+- AI provider setup (0.7.0): category-wise provider presets (Gemini, OpenAI, Anthropic, Groq, Cerebras,
+  OpenRouter, Together, Fireworks, Mistral, DeepSeek, xAI, Perplexity, local Ollama / LM Studio and a
+  custom OpenAI-compatible server). Save several API keys per provider; keys are tried in order.
+  "Models" loads the live model list from the provider, searches it, and lets you pick a model for
+  Default / Script / Captions / Auto edit. A key that returns 401, 403, 408, 429 or 5xx is skipped
+  and the next key is tried. AI writing and auto-edit tools that call these models are next.
 - Editor with preview, transport controls (play/pause, frame step, timecode), multitrack timeline
   (ruler, scrubbing, drag to move, tap to select, zoom, add track or color clip), undo/redo, and
   panels for Speed, Audio, Look, Text and Export.
@@ -341,7 +347,7 @@ Design changes should add an entry to [docs/DECISIONS.md](docs/DECISIONS.md).
 
 **Is it free?** Yes. Apache-2.0, no subscription, no watermark, no export cap.
 
-**Does it need internet?** No. The current app has no network code at all.
+**Does it need internet?** Not for editing. The app uses the internet only when you load AI model lists from a provider you added in Settings → AI providers.
 
 **Is it ready for daily use?** No. It is an early preview. The engine is tested; the Android UI and
 media pipeline still need their first device run, and many editor features are not built yet.

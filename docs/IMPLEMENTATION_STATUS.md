@@ -1,6 +1,6 @@
 # Implementation status
 
-Build 0.6.0 (foundation + media import + GPU preview, preview audio with volume and fades, colour looks for photos and videos, MP4 export encoder, and a home screen with canvas picker, tools and Settings). Status values follow the specification:
+Build 0.7.0 (foundation + media import + GPU preview, preview audio with volume and fades, colour looks for photos and videos, MP4 export encoder, a home screen with canvas picker, tools and Settings, and AI provider setup with live model list, search and next-key retry). Status values follow the specification:
 Not started / In progress / Implemented-untested / Verified / Hardware or provider gated / Blocked with evidence.
 
 "Verified" means a test ran in this environment and passed. Nothing is marked Verified without a
@@ -19,7 +19,8 @@ environment, so they are "Implemented-untested".
 | --- | --- | --- | --- |
 | Project persistence, atomic save, backup, autosave, trash | P06, P07 (partial) | Verified (core tests) | `core:project` tests pass. Asset directories follow duplicate, trash, restore and purge. Backup files do not bundle media yet. UI wiring compiled, not device-tested. |
 | Project workspace UI (list, search, rename, duplicate, trash, restore) | home/projects | Implemented-untested | Composed and built into debug APK. 0.6.0 home screen adds a New project canvas picker (5 formats), Photo editor / Audio studio / Motion graphics tools, Delete on recent projects, and a Settings screen (storage notes, counts, Empty trash). Templates, AI studio and Auto edit appear only as disabled "Soon" tiles. Not viewed on a device. |
-| AI workspace, multi-provider settings, model search, failover | I | Not started | Planned: saved providers (Gemini, Groq, OpenAI, OpenRouter, custom OpenAI-compatible), on-device API keys, live model list with search, model per tool, automatic fallback between keys. Not built; Settings screen states this plainly. |
+| AI provider settings (multi-provider, keys, model list, search, model per tool) | Settings → AI providers | Implemented-untested | 0.7.0: 15 presets in 9 categories, several keys per provider, live model list via `AiClient.fetchModels` (HttpURLConnection), search, model per tool (Default / Script / Captions / Auto edit), next-key retry on 401/403/408/429/5xx. Keys in app-private `studio/ai/providers.json` (not encrypted). JVM tests cover protocol parsing and config edits only; real HTTP call and UI not device-tested. |
+| AI tools that use the providers (script, captions, auto edit, image) | I | Not started | Provider layer and per-tool model choice exist; no chat/completion call or AI tool UI yet. Home shows AI studio and Auto edit as disabled "Soon" tiles. |
 | Starter formats, color clip, text clip, add track | P01 (partial), T01 (partial), X01 (partial) | Implemented-untested | Text style is a single bold style; no font picker yet. Clip audio panel (0.4.0) sets gain and linear fades; the mixer path and panel are compiled only. |
 | Timeline: scrub, select, drag move, zoom, add clip, split | T02 (partial), T04, T05 (partial) | In progress | Split, move, delete, duplicate verified in core tests; drag/scrub gestures compiled only. Trim, ripple, roll, slip, slide, snap, markers not started. |
 | Undo/redo | T15 (partial) | Verified (core tests) | Deterministic revision stack, 100 entries. History list UI not started. |

@@ -1,6 +1,6 @@
 # Test report
 
-Date: 22 December 2026 (build 0.6.0; also 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
+Date: 22 December 2026 (build 0.7.0; also 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
 Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 8.7.3, Kotlin 2.0.21.
 
 ## Commands run
@@ -16,10 +16,24 @@ Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 
 | --- | --- | --- |
 | `:core:model:test` | PASS, 53 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (7 + 7 + 10 + 8 + 10 + 11) |
 | `:core:project:test` | PASS, 11 tests, 0 failed, 0 skipped | `core/project/build/test-results/test/*.xml` (7 + 4) |
-| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,404,674 bytes, SHA-256 `45c9e4837218e8d44a7f5f28d1dbf5fc5d4ef824cd6d0c6b7a12dd445f3b26a8`, versionName 0.6.0, versionCode 7) |
+| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,470,293 bytes, SHA-256 `cdbd0bab78ecd0f391af5d9a21f196aee6682cb4ceedb1a8d0e46211a98d7dc7`, versionName 0.7.0, versionCode 8) |
 | Install and launch on device | NOT RUN | No device or emulator with hardware acceleration in this environment. |
 | UI interaction checks (Compose instrumentation) | NOT RUN | Requires device or emulator. |
 | GitHub Actions CI (unit tests + debug APK) | PASS | Run 50995716621 on commit `ed93296` (build 0.4.0); the 0.5.0 commit is checked by the same workflow on push. |
+
+## Changes in 0.7.0 checked by this run
+
+74 JVM tests pass in total (64 before + 10 new `AiProvidersTest` in `:core:model`). New tests cover:
+model list URL and auth headers for OpenAI, Gemini and Anthropic styles; parsing of sample model
+list replies; the next-key rule (401, 403, 408, 429, 5xx) and key order; preset catalog; provider
+validation (name, URL, https for remote, key required except local addresses); per-tool model
+fallback to the default model; add/rename/assign/model-list/disable/remove edits; unique id creation;
+settings JSON round-trip and broken-text fallback; key hint masking.
+
+Not tested: `AiClient.fetchModels` (real HTTP call), `AiSettingsStore` file write, the provider
+dialogs and the model search dialog. They compile into the debug APK only; no device run and no
+live provider call was made. Model download over the real network, key failover against a live
+provider, and key persistence across app restarts are unverified.
 
 ## Changes in 0.6.0 checked by this run
 
