@@ -13,4 +13,6 @@ captures/
 *.keystore
 *.jks
 .env
+*.log
+dist/
 .DS_Store
