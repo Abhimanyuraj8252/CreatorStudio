@@ -45,3 +45,11 @@ each tool can use its own model.
   and no live provider call was made.
 - The chat reply parsing and the timeline apply code are covered by JVM tests.
 - The old `AiScriptScreen.kt` file was removed; `AiToolsScreen.kt` replaces it.
+
+## Build 0.12.0
+
+0.12.0 does not change the AI tools. It is the import/text/audio/timeline fix release: crash guards
+for import and preview, exact auto aspect ratio, 8 text styles, clip action bar and Clip panel
+(trim, mute, extract audio), timeline thumbnails/waveforms/markers/snapping, and audio-only M4A
+export. AI captions applied to a project now use the default text style and can be restyled in the
+Text panel.
