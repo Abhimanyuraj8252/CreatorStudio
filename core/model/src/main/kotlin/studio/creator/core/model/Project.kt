@@ -54,6 +54,10 @@ data class Clip(
     val saturation: Float = 1f,
     val warmth: Float = 0f,
     val text: String? = null,
+    /** Font, colour, outline, box and position of a text clip. */
+    val textStyle: TextStyleSpec = TextStyleSpec(),
+    /** True when the sound of an audio or video clip is switched off. */
+    val muted: Boolean = false,
     val keyframes: Map<String, KeyframeTrack> = emptyMap(),
     val enabled: Boolean = true,
     val assetId: String? = null,

@@ -63,9 +63,55 @@ sealed interface EditorCommand {
     }
 
     @Serializable
-    data class AddTextClip(val atMicros: Long, val text: String, val durationMicros: Long = 3_000_000L) : EditorCommand {
+    data class AddTextClip(
+        val atMicros: Long,
+        val text: String,
+        val durationMicros: Long = 3_000_000L,
+        val style: TextStyleSpec = TextStyleSpec.DEFAULT,
+    ) : EditorCommand {
         override val label: String get() = "Add text"
-        override fun apply(project: Project): OpResult = TimelineOps.addTextClip(project, atMicros, text, durationMicros)
+        override fun apply(project: Project): OpResult = TimelineOps.addTextClip(project, atMicros, text, durationMicros, style)
+    }
+
+    @Serializable
+    data class SetTextStyle(
+        val clipId: String,
+        val style: TextStyleSpec,
+        val text: String? = null,
+        val durationMicros: Long? = null,
+    ) : EditorCommand {
+        override val label: String get() = "Text style"
+        override fun apply(project: Project): OpResult = TimelineOps.setTextStyle(project, clipId, style, text, durationMicros)
+    }
+
+    @Serializable
+    data class TrimClip(val clipId: String, val timelineStartMicros: Long, val timelineDurationMicros: Long) : EditorCommand {
+        override val label: String get() = "Trim clip"
+        override fun apply(project: Project): OpResult = TimelineOps.trimClip(project, clipId, timelineStartMicros, timelineDurationMicros)
+    }
+
+    @Serializable
+    data class SetClipMuted(val clipId: String, val muted: Boolean) : EditorCommand {
+        override val label: String get() = if (muted) "Mute clip" else "Unmute clip"
+        override fun apply(project: Project): OpResult = TimelineOps.setClipMuted(project, clipId, muted)
+    }
+
+    @Serializable
+    data class ExtractAudio(val clipId: String) : EditorCommand {
+        override val label: String get() = "Extract audio"
+        override fun apply(project: Project): OpResult = TimelineOps.extractAudio(project, clipId)
+    }
+
+    @Serializable
+    data class AddMarker(val timeMicros: Long, val markerLabel: String? = null) : EditorCommand {
+        override val label: String get() = "Add marker"
+        override fun apply(project: Project): OpResult = TimelineOps.addMarker(project, timeMicros, markerLabel)
+    }
+
+    @Serializable
+    object ClearMarkers : EditorCommand {
+        override val label: String get() = "Clear markers"
+        override fun apply(project: Project): OpResult = TimelineOps.clearMarkers(project)
     }
 
     @Serializable

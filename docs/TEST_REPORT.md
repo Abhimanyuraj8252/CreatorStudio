@@ -1,6 +1,6 @@
 # Test report
 
-Date: 22 December 2026 (build 0.11.0; also 0.10.0, 0.9.0, 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
+Date: 22 December 2026 (build 0.12.0; also 0.11.0, 0.10.0, 0.9.0, 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
 Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 8.7.3, Kotlin 2.0.21.
 
 ## Commands run
@@ -14,12 +14,62 @@ Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| `:core:model:test` | PASS, 88 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (9 + 10 + 14 + 7 + 7 + 10 + 8 + 10 + 13) |
+| `:core:model:test` | PASS, 99 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (11 + 9 + 10 + 14 + 7 + 7 + 10 + 8 + 10 + 13) |
 | `:core:project:test` | PASS, 11 tests, 0 failed, 0 skipped | `core/project/build/test-results/test/*.xml` (7 + 4) |
-| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (10,032,505 bytes, SHA-256 `bfdfd729fa612f9b715f5e707e165d9eb4b83ec1e1cc82c2e52a9906c726647c`, versionName 0.11.0, versionCode 12) |
+| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,716,061 bytes, SHA-256 `422303cc7f811769082f3a98ff9261846aa36e4424a2638224ae859158d9e60d`, versionName 0.12.0, versionCode 13) |
 | Install and launch on device | NOT RUN | No device or emulator with hardware acceleration in this environment. |
 | UI interaction checks (Compose instrumentation) | NOT RUN | Requires device or emulator. |
 | GitHub Actions CI (unit tests + debug APK) | PASS | Run 50995716621 on commit `ed93296` (build 0.4.0); the 0.5.0 commit is checked by the same workflow on push. |
+
+## Changes in 0.12.0 checked by this run
+
+0.12.0 answers the phone feedback: import crash, auto aspect ratio, text styles, timeline and audio.
+
+- **Crash guards on import and preview.** `createProjectWithMedia`, `openEditor`, `importMedia`, the
+  import loop and the preview frame job now catch every failure (including `OutOfMemoryError`
+  while decoding a large video or photo frame) and show a message or placeholder instead of
+  closing the app. `VideoFrameReader`, `FrameExtractor.decodeSampledImage`, `MediaCaches` and
+  `GlPreviewCompositor` also catch out-of-memory errors. The import copy drops the per-file fsync
+  and uses a 1 MB buffer. The root cause of the reported crash was not reproduced without a
+  device; these guards cover the uncaught-exception paths found in review.
+- **Auto aspect ratio.** The canvas now takes the exact shape of the first imported video or photo
+  (short side 1080, even long side), not only 9:16 / 16:9 / 1:1. The preview frame is drawn in that
+  shape without rounded corners. The Ratio panel has a new "Auto · match media" action and the Clip
+  panel has "Fit canvas to this clip"; both call `applyCanvasFromMedia()` and use the same undoable
+  `SetCanvas` command.
+- **Text styles.** New `TextStyleSpec` on `Clip` (font, bold, italic, scale, fill colour, outline
+  colour and width, box colour, position) with 8 presets and 8 colours in `TextStylePresets`.
+  `TextRasterizer` draws outline, box, position and fonts; the GPU compositor, the Compose fallback
+  and the export share the spec. New `EditorCommand.SetTextStyle` edits text, style and duration of
+  a selected text clip as one undoable edit; `AddTextClip` accepts a style. The Text panel is rebuilt
+  with preset cards, font/pill toggles, size slider, colour swatches, position pills and separate
+  "Apply to selected clip" / "Add as new" actions when a text clip is selected.
+- **Clip tools on the timeline.** A context bar above the tool dock lists the selected clip's tools
+  (Split, Trim, Speed, Volume, Mute/Unmute, Extract audio, Look, Edit text, Duplicate, Delete). New
+  Clip panel trims by start/end seconds, mutes, extracts audio, splits, duplicates, deletes and
+  clears markers. Timeline clips show cached media thumbnails as a film strip, waveforms on audio
+  clips and on the lower half of video clips (hidden while muted), a muted label, snapping to the
+  start and other clip edges within 10 dp, and marker flags on the ruler (flag button in the header
+  adds a marker at the playhead).
+- **Audio extraction, mute and M4A export.** `Clip.muted` is skipped by `AudioPlanner.mixClips`
+  (preview, MP4 and M4A). `TimelineOps.extractAudio` copies the sound of a video clip onto a synced
+  audio clip on the Audio track and mutes the video; `SetClipMuted` and `SetClipAudio` edit it. New
+  `AudioExporter` encodes AAC-LC into an M4A file with no video (whole timeline or selected clip) and
+  `ExportDestination.publishAudio` saves it to `Music/Creator Studio`; the Export panel has a new
+  "Save audio only (M4A)" card with scope pills, progress, cancel and result.
+
+Checked by 11 new JVM tests (`TextAudioTimelineTest`, 99 model + 11 project = 110): preset validity;
+add/set text style with undo/redo and name/duration updates; rejection of bad style values, empty
+or long text, short duration and non-text clips; audio extraction creating a synced audio clip,
+muting the video, updating the audio plan, rejecting repeats, silent videos and non-video clips;
+mute set/unset and planner filtering; trim command head/end with undo and clamping to the source;
+snapping to clip edges within tolerance; marker add/clear/undo; and `FramePlanner` carrying the text
+style.
+
+Checked by build only: `:app:assembleDebug` passes. Not tested on a device: the crash guards, import
+speed, the real photo picker flow, text rendering in GPU preview and export, the new panels
+(Text, Clip, Audio, Ratio, Export) and dialogs, thumbnails and waveforms on the timeline, M4A export
+and MediaStore audio publish, audio extraction playback sync, snapping and marker drawing.
 
 ## Changes in 0.11.0 checked by this run
 

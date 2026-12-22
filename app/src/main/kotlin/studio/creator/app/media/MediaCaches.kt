@@ -79,4 +79,24 @@ class MediaCaches(root: File) {
             null
         }
     }
+
+    /** Decodes the cached JPEG thumbnail of an asset, scaled down to about [maxSizePx]. */
+    fun loadThumbnail(assetId: String, maxSizePx: Int = 160): Bitmap? {
+        val file = File(thumbnailsDir, "$assetId.jpg")
+        if (!file.exists() || file.length() <= 0L) return null
+        return try {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            while (longest / (sample * 2) >= maxSizePx) sample *= 2
+            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath, options)
+        } catch (_: OutOfMemoryError) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
 }

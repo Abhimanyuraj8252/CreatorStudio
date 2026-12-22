@@ -4,7 +4,7 @@
 No subscription. No watermark. No upload. No export limits. Every feature is built in the open under
 Apache-2.0.
 
-> **Build status: 0.11.0 (early preview, active development).**
+> **Build status: 0.12.0 (early preview, active development).**
 > The planning engine, project storage, media import pipeline, GPU preview, preview audio and MP4
 > export are written. The editor is **not feature-complete yet**. See
 > [What works today](#what-works-today) and [Roadmap](#roadmap). Android-only code paths are compiled
@@ -45,12 +45,12 @@ This repository implements the specification in `Android_Creator_Studio_Master_I
 
 | Item | Value |
 | --- | --- |
-| Current build | 0.11.0 (versionCode 12), debug APK only |
+| Current build | 0.12.0 (versionCode 13), debug APK only |
 | Package | `studio.creator.app` |
 | Platform | Android 8.0+ (API 26+), target/compile SDK 35 |
 | Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) |
 | Modules | `:core:model` (pure engine), `:core:project` (storage), `:app` (Android UI + media) |
-| Engine tests | 99 JVM unit tests, all passing (88 model + 11 project); CI also passes on GitHub Actions |
+| Engine tests | 110 JVM unit tests, all passing (99 model + 11 project); CI also passes on GitHub Actions |
 | Build check | `./gradlew :app:assembleDebug` passes |
 | License | Apache License 2.0 |
 | Third-party runtime deps | AndroidX, Kotlin coroutines, kotlinx.serialization only |
@@ -66,8 +66,9 @@ This is a real engineering project, not a mock-up. The short version:
 - A pure-Kotlin editing engine with exact rational speed/time mapping (verified to 1 microsecond over
   one simulated hour at 1.005x), deterministic undo/redo, keyframe and easing evaluation, a render
   planner, an audio mix planner and an export planner with live size estimates.
-- 57 passing JVM tests covering speed math, time mapping, timeline operations, keyframes, easing,
+- 110 passing JVM tests covering speed math, time mapping, timeline operations, keyframes, easing,
   import validation, waveform peaks, frame planning, centre-crop geometry, frame/sample schedules,
+  text styles, audio extraction, clip mute, trim, snapping and markers,
   export validation, project JSON persistence, atomic saves, `.bak` recovery, autosave recovery,
   checksummed backups, asset storage, clip audio (gain, fades, split behaviour) and colour looks
   (7 presets plus brightness, contrast, saturation and warmth, with undo/redo).
@@ -135,13 +136,18 @@ into the APK but not yet run on a device.
   copied into a private project asset folder (no storage permission), hashed with SHA-256 (same file
   is never stored twice), probed for real duration, size, rotation, codecs, frame rate, sample rate
   and channels. Unsafe paths, empty files, files over 8 GB and low free space are rejected.
-- **Thumbnails and waveforms** are decoded once per asset and cached on disk. Waveform peaks are
-  drawn on audio clips in the timeline.
+- **Thumbnails and waveforms** are decoded once per asset and cached on disk. 0.12.0 draws the
+  cached media thumbnails as a film strip on video/photo clips and the waveform on audio clips and
+  on the lower half of video clips (hidden while the clip is muted).
 - **GPU preview.** OpenGL ES 3 compositor draws the frame buffer at up to 720 px on a background GL
   thread. When OpenGL cannot start, the editor falls back to the Compose canvas preview.
 - **Preview audio.** Play decodes needed audio to cached PCM and streams the 48 kHz stereo mix
   through `AudioTrack` from the same mixer as export. Volume, fades, speed, reverse and hold match the
   export. Playback stops on pause, seek, edit and timeline end. Speed does not preserve pitch yet.
+- **Audio-only export (0.12.0).** The same Export panel has "Save audio only (M4A)": it encodes the
+  sound of the whole timeline, or of the selected clip, to AAC-LC in an M4A file with no video track
+  and saves it to `Music/Creator Studio` (MediaStore). The file uses the same mix as the MP4 export
+  and is far smaller (about 1 MB per minute at 128 kbps).
 - **MP4 export.** Export panel with Export MP4, live progress and Cancel. H.264 or H.265 video through
   MediaCodec surface input with exact rational presentation timestamps and an AAC-LC audio track from
   the PCM mix. Writes a temp file, then publishes to `Movies/Creator Studio` through MediaStore on
@@ -169,8 +175,21 @@ into the APK but not yet run on a device.
   and the keys tried. A result can be applied to a chosen project as timed text clips and (for auto
   edit) cuts. True speech-to-text from audio is not built yet; captions start from text.
 - Editor with preview, transport controls (play/pause, frame step, timecode), multitrack timeline
-  (ruler, scrubbing, drag to move, tap to select, zoom, add track or color clip), undo/redo, and
-  panels for Speed, Audio, Look, Text and Export.
+  (ruler, scrubbing, drag to move with edge snapping, tap to select, zoom, add track or color clip,
+  markers), undo/redo, and panels for Clip (trim, mute, extract audio, split/duplicate/delete),
+  Speed, Audio, Look, Ratio, Text and Export.
+- New in 0.12.0: **Text styles**: 8 style presets (Classic, Bold, Outline, Highlight, Neon, Caption,
+  Title, Note), 4 fonts, bold/italic, size, colour swatches, top/middle/bottom position; the same
+  style is drawn by the GPU compositor, the fallback preview and the export. A selected text clip can
+  be edited in the Text panel as one undoable edit.
+- New in 0.12.0: **Audio extraction and mute**: any video with sound gets "Extract audio", which
+  puts its sound on a synced audio clip on the Audio track and mutes the video so the sound plays
+  once; the new audio clip can be edited, split, moved, volume/fade changed, or saved alone as M4A.
+  "Mute clip" switches the sound of an audio or video clip off without deleting it.
+- New in 0.12.0: **Clip bar and Clip panel**: selecting a clip shows a context bar above the dock
+  with Split, Trim, Speed, Volume, Mute, Extract audio, Look, Edit text, Duplicate and Delete, plus
+  a Clip panel with start/end trim fields, actions and marker cleanup. A flag button on the timeline
+  header adds a marker at the playhead.
 - New in 0.4.0: **Clip audio panel** for volume (−60 to +24 dB) and linear fade-in/fade-out. Changes
   are one undoable edit and apply to both preview and export. Splitting a clip keeps the fade-in on
   the left part and the fade-out on the right part.

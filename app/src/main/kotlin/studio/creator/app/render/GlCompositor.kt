@@ -240,7 +240,7 @@ class GlCompositor {
                 ClipKind.COLOR -> drawColor(layer.colorArgb, layer.alpha)
                 ClipKind.AUDIO -> Unit
                 ClipKind.TEXT -> {
-                    val bitmap = TextRasterizer.rasterize(layer.text.orEmpty(), width, height, layer.colorArgb)
+                    val bitmap = runCatching { TextRasterizer.rasterize(layer.text.orEmpty(), width, height, layer.textStyle) }.getOrNull()
                     if (bitmap != null) {
                         drawBitmap(bitmap, layer.alpha, UvRect(0f, 0f, 1f, 1f))
                         bitmap.recycle()

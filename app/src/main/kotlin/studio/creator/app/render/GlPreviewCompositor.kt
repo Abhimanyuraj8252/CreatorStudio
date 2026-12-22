@@ -31,6 +31,10 @@ class GlPreviewCompositor {
         try {
             val engine = compositor ?: GlCompositor().also { it.init(); compositor = it }
             engine.renderToBitmap(width, height, canvas, layers) { layer -> frames[layer.clipId] }
+        } catch (_: OutOfMemoryError) {
+            // Keep OpenGL usable; the next frame can succeed once memory is free.
+            System.gc()
+            null
         } catch (_: Exception) {
             unavailable = true
             closeInternal()
@@ -44,6 +48,9 @@ class GlPreviewCompositor {
         unavailable = false
         runCatching { executor.execute { closeInternal() } }
     }
+
+    /** True when OpenGL failed and the Compose fallback preview is in use. */
+    val isUnavailable: Boolean get() = unavailable
 
     fun shutdown() {
         runCatching { executor.execute { closeInternal() } }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -47,6 +53,10 @@ import studio.creator.core.model.LookPreset
 import studio.creator.core.model.Micros
 import studio.creator.core.model.RateParseResult
 import studio.creator.core.model.SpeedSpec
+import studio.creator.core.model.TextFont
+import studio.creator.core.model.TextStylePreset
+import studio.creator.core.model.TextStylePresets
+import studio.creator.core.model.TextStyleSpec
 import studio.creator.core.model.TimeMaps
 import studio.creator.core.model.VideoCodec
 import studio.creator.core.model.formatClock
@@ -80,6 +90,7 @@ fun PanelCard(state: EditorUiState, viewModel: StudioViewModel, modifier: Modifi
             EditorPanel.LOOK -> LookPanel(state, viewModel)
             EditorPanel.RATIO -> RatioPanel(state, viewModel)
             EditorPanel.TEXT -> TextPanel(state, viewModel)
+            EditorPanel.CLIP -> ClipPanel(state, viewModel)
             EditorPanel.EXPORT -> ExportPanel(state, viewModel)
             EditorPanel.NONE -> Unit
         }
@@ -252,7 +263,7 @@ private fun AudioPanel(state: EditorUiState, viewModel: StudioViewModel) {
             .verticalScroll(rememberScrollState())
             .padding(14.dp),
     ) {
-        PanelHeader("Clip audio", "Volume and fades apply to preview playback and to the MP4 export.", "◉", StudioAccents.Teal)
+        PanelHeader("Clip audio", "Volume, fades, mute and audio extraction apply to preview playback and to exports.", "◉", StudioAccents.Teal)
         if (clip == null) {
             EmptySelectionHint("Select an audio clip, or a video clip with sound, on the timeline.")
             return@Column
@@ -261,6 +272,44 @@ private fun AudioPanel(state: EditorUiState, viewModel: StudioViewModel) {
             EmptySelectionHint("${clip.name} has no sound. Select an audio clip or a video clip.")
             return@Column
         }
+        val asset = clip.assetId?.let { state.project.findAsset(it) }
+        if (clip.muted) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "This clip is muted: its sound is skipped in playback and export.",
+                style = MaterialTheme.typography.bodySmall,
+                color = StudioAccents.Amber,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(onClick = { viewModel.toggleSelectedMute() }, shape = FIELD_SHAPE) {
+                Text(if (clip.muted) "Unmute clip" else "Mute clip")
+            }
+            if (clip.kind == ClipKind.VIDEO) {
+                GradientButton(
+                    text = "Extract audio",
+                    glyph = "♪",
+                    onClick = { viewModel.extractAudioFromSelected() },
+                    compact = true,
+                    enabled = asset?.hasAudio == true,
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            when {
+                clip.kind == ClipKind.AUDIO -> "Audio clip · ${formatClock(Micros(clip.timelineDurationMicros))} on the timeline."
+                else -> "Video sound (waveform is on the video clip) · ${formatClock(Micros(clip.timelineDurationMicros))} on the timeline."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
         Text("Volume", style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(4.dp))
         Row(
@@ -427,6 +476,28 @@ private fun RatioPanel(state: EditorUiState, viewModel: StudioViewModel) {
             )
         }
         Spacer(Modifier.height(10.dp))
+        val autoShape = RoundedCornerShape(16.dp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(autoShape)
+                .background(StudioAccents.Teal.copy(alpha = 0.14f))
+                .clickable { viewModel.applyCanvasFromMedia() }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBadge("⤢", StudioAccents.Teal, size = 32.dp, glyphSize = 13)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Auto · match media", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Fit the canvas to the shape of the selected video or photo (or the first one).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         AdaptiveGrid(items = aspectPresets, minCellWidth = 84.dp, spacing = 8.dp, maxColumns = 4) { preset, cell ->
             val selected = kotlin.math.abs(currentRatio - preset.width.toFloat() / preset.height.toFloat()) < 0.01f
             val shape = RoundedCornerShape(16.dp)
@@ -482,7 +553,7 @@ private fun RatioPanel(state: EditorUiState, viewModel: StudioViewModel) {
     }
 }
 
-private fun panelAspectLabel(width: Int, height: Int): String {
+fun panelAspectLabel(width: Int, height: Int): String {
     val ratio = width.toFloat() / height.toFloat()
     val known = listOf(
         "9:16" to 9f / 16f, "16:9" to 16f / 9f, "1:1" to 1f, "4:5" to 4f / 5f, "5:4" to 5f / 4f,
@@ -494,13 +565,40 @@ private fun panelAspectLabel(width: Int, height: Int): String {
 
 @Composable
 private fun TextPanel(state: EditorUiState, viewModel: StudioViewModel) {
+    val selectedText = state.selectedClip?.takeIf { it.kind == ClipKind.TEXT }
     Column(
         Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(14.dp),
     ) {
-        PanelHeader("Add text", "Type your words, then place them on the timeline at the playhead.", "T", StudioAccents.Blue)
+        PanelHeader(
+            if (selectedText != null) "Edit text" else "Add text",
+            if (selectedText != null) "Change the words or the style of the selected text clip."
+            else "Write your words, pick a style, then add them at the playhead.",
+            "T",
+            StudioAccents.Blue,
+        )
+        if (selectedText != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(FIELD_SHAPE)
+                    .background(StudioAccents.Blue.copy(alpha = 0.14f))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconBadge("T", StudioAccents.Blue, size = 26.dp, glyphSize = 12)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Editing the selected text clip. Tap \"Add as new\" to make a second clip instead.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         OutlinedTextField(
             value = state.textInput,
             onValueChange = viewModel::updateTextInput,
@@ -511,6 +609,84 @@ private fun TextPanel(state: EditorUiState, viewModel: StudioViewModel) {
             shape = FIELD_SHAPE,
             modifier = Modifier.fillMaxWidth(),
         )
+        state.textError?.let { error ->
+            Spacer(Modifier.height(4.dp))
+            Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text("Style", style = MaterialTheme.typography.labelLarge)
+        Text("Tap a preset, then fine-tune it below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(6.dp))
+        AdaptiveGrid(items = TextStylePresets.all, minCellWidth = 96.dp, spacing = 8.dp, maxColumns = 4) { preset, cell ->
+            TextStylePresetCard(
+                preset = preset,
+                selected = state.textPresetName == preset.name,
+                modifier = cell,
+                onClick = { viewModel.applyTextPreset(preset.name) },
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text("Font", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(4.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            TextFont.entries.forEach { font ->
+                StudioPill(text = font.label, selected = state.textFont == font, onClick = { viewModel.setTextFont(font) })
+            }
+            StudioPill(text = "Bold", selected = state.textBold, onClick = { viewModel.toggleTextBold() })
+            StudioPill(text = "Italic", selected = state.textItalic, onClick = { viewModel.toggleTextItalic() })
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Size", style = MaterialTheme.typography.labelLarge)
+            Text("${twoDecimals(state.textScale)}×", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(
+            value = state.textScale.coerceIn(TextStyleSpec.MIN_SCALE, TextStyleSpec.MAX_SCALE),
+            onValueChange = viewModel::setTextScale,
+            valueRange = TextStyleSpec.MIN_SCALE..TextStyleSpec.MAX_SCALE,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(4.dp))
+        Text("Colour", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextStylePresets.colors.forEach { argb ->
+                val selected = state.textColorArgb == argb
+                val circle = RoundedCornerShape(50)
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(circle)
+                        .background(Color(argb))
+                        .border(
+                            if (selected) 3.dp else 1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            circle,
+                        )
+                        .clickable { viewModel.setTextColor(argb) },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text("Position", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StudioPill(text = "Top", selected = state.textPosY < 0.35f, onClick = { viewModel.setTextPosY(0.2f) })
+            StudioPill(text = "Middle", selected = state.textPosY in 0.35f..0.65f, onClick = { viewModel.setTextPosY(0.5f) })
+            StudioPill(text = "Bottom", selected = state.textPosY > 0.65f, onClick = { viewModel.setTextPosY(0.82f) })
+        }
+
         Spacer(Modifier.height(10.dp))
         Text("Show on screen for", style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(6.dp))
@@ -539,25 +715,256 @@ private fun TextPanel(state: EditorUiState, viewModel: StudioViewModel) {
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("Starts at", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    formatClock(Micros(state.playheadMicros)),
+                    if (selectedText != null) "Clip starts at" else "Starts at",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    formatClock(Micros(selectedText?.timelineStartMicros ?: state.playheadMicros)),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
         }
         Spacer(Modifier.height(10.dp))
-        GradientButton(
-            text = "Add text to timeline",
-            glyph = "＋",
-            onClick = { viewModel.addTextAtPlayhead() },
-            enabled = state.textInput.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (selectedText != null) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GradientButton(
+                    text = "Apply to selected clip",
+                    glyph = "✓",
+                    onClick = { viewModel.applyTextToSelected() },
+                    enabled = state.textInput.isNotBlank() || selectedText.text?.isNotBlank() == true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = { viewModel.addTextAtPlayhead() },
+                    shape = FIELD_SHAPE,
+                    enabled = state.textInput.isNotBlank(),
+                ) { Text("Add as new") }
+            }
+        } else {
+            GradientButton(
+                text = "Add text to timeline",
+                glyph = "＋",
+                onClick = { viewModel.addTextAtPlayhead() },
+                enabled = state.textInput.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Text(
-            "The new text clip is selected on the Text track. Move the playhead first to choose where the text starts. You can split, move, duplicate or delete the clip like any other clip.",
+            if (selectedText != null) {
+                "Apply changes the selected text clip as one undoable edit. To edit another text clip, tap it on the timeline."
+            } else {
+                "The new text clip is selected and placed on the Text track at the playhead. Style, colour, outline and position are saved with the clip and used in the export."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Tap card for one built-in text style; the sample letters show the real colours and shape. */
+@Composable
+private fun TextStylePresetCard(
+    preset: TextStylePreset,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val spec = preset.spec
+    val family = when (spec.font) {
+        TextFont.SANS -> FontFamily.SansSerif
+        TextFont.DISPLAY -> FontFamily.SansSerif
+        TextFont.SERIF -> FontFamily.Serif
+        TextFont.MONO -> FontFamily.Monospace
+    }
+    val weight = if (spec.font == TextFont.DISPLAY || spec.bold) FontWeight.Black else FontWeight.Normal
+    val sample = TextStyle(
+        color = Color(spec.colorArgb),
+        fontSize = (if (spec.scale > 1.2f) 20 else 16).sp,
+        fontWeight = weight,
+        fontStyle = if (spec.italic) FontStyle.Italic else FontStyle.Normal,
+        fontFamily = family,
+        drawStyle = if (spec.strokeWidth > 0f) Stroke(width = 1.8f) else Fill,
+    )
+    Column(
+        modifier
+            .clip(shape)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+            )
+            .border(
+                if (selected) 2.dp else 1.dp,
+                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(if (spec.bgArgb != 0L) spec.bgArgb else 0xFF0B0F16)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Aa", style = sample, maxLines = 1)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            preset.name,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Clip panel: trim, mute, extract audio, split, duplicate, delete and marker cleanup. */
+@Composable
+private fun ClipPanel(state: EditorUiState, viewModel: StudioViewModel) {
+    val clip = state.selectedClip
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+    ) {
+        PanelHeader(
+            "Clip",
+            "Trim the selected clip, mute its sound, extract the audio of a video, or split, duplicate and delete it.",
+            "✎",
+            StudioAccents.Teal,
+        )
+        if (clip == null) {
+            EmptySelectionHint("Select a clip on the timeline. Its tools appear here and in the bar above the dock.")
+            return@Column
+        }
+        val asset = clip.assetId?.let { state.project.findAsset(it) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(
+                when (clip.kind) {
+                    ClipKind.TEXT -> "T"
+                    ClipKind.AUDIO -> "♪"
+                    else -> "▶"
+                },
+                StudioAccents.Teal,
+                size = 32.dp,
+                glyphSize = 13,
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(clip.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${clip.kind.name.lowercase().replaceFirstChar { it.uppercase() }} · starts ${formatClock(Micros(clip.timelineStartMicros))} · ends ${formatClock(Micros(clip.timelineEndMicros))}" +
+                        (if (clip.muted) " · muted" else ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GradientButton(text = "Split at playhead", glyph = "✂", onClick = { viewModel.splitAtPlayhead() }, compact = true)
+            OutlinedButton(onClick = { viewModel.duplicateSelected() }, shape = FIELD_SHAPE) { Text("Duplicate") }
+            OutlinedButton(onClick = { viewModel.deleteSelected() }, shape = FIELD_SHAPE) { Text("Delete") }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Trim on timeline", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "Enter the new start and end time of the clip. The source window follows the cut; the other clips do not move.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = state.trimStartInput,
+                onValueChange = viewModel::updateTrimStartInput,
+                label = { Text("Start (s)") },
+                singleLine = true,
+                isError = state.trimError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = FIELD_SHAPE,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            OutlinedTextField(
+                value = state.trimEndInput,
+                onValueChange = viewModel::updateTrimEndInput,
+                label = { Text("End (s)") },
+                singleLine = true,
+                isError = state.trimError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = FIELD_SHAPE,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            GradientButton(text = "Trim", glyph = "✓", onClick = { viewModel.applyTrim() }, compact = true)
+        }
+        state.trimError?.let { error ->
+            Spacer(Modifier.height(4.dp))
+            Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(10.dp))
+        val hasSound = clip.kind == ClipKind.AUDIO || clip.kind == ClipKind.VIDEO
+        if (hasSound) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(onClick = { viewModel.toggleSelectedMute() }, shape = FIELD_SHAPE) {
+                    Text(if (clip.muted) "Unmute clip" else "Mute clip")
+                }
+                if (clip.kind == ClipKind.VIDEO) {
+                    GradientButton(
+                        text = "Extract audio",
+                        glyph = "♪",
+                        onClick = { viewModel.extractAudioFromSelected() },
+                        compact = true,
+                        enabled = asset?.hasAudio == true,
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                when {
+                    clip.kind == ClipKind.VIDEO && asset?.hasAudio != true -> "This video has no audio track."
+                    clip.kind == ClipKind.VIDEO -> "Extract audio moves the sound of this video onto its own audio clip on the Audio track, in sync with the video, and mutes the video so the sound plays once. Then edit that audio clip like any audio clip."
+                    clip.muted -> "This clip is muted. Its sound is skipped in playback and export."
+                    else -> "Use the Volume tool to change gain and fades of this audio clip."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        if (clip.kind == ClipKind.VIDEO || clip.kind == ClipKind.IMAGE) {
+            OutlinedButton(onClick = { viewModel.applyCanvasFromMedia() }, shape = FIELD_SHAPE) { Text("Fit canvas to this clip") }
+            Spacer(Modifier.height(8.dp))
+        }
+        if (state.project.markers.isNotEmpty()) {
+            OutlinedButton(onClick = { viewModel.clearMarkers() }, shape = FIELD_SHAPE) { Text("Clear ${state.project.markers.size} markers") }
+            Spacer(Modifier.height(8.dp))
+        }
+        Text(
+            "Every action here is one undoable edit. Use ↶ in the top bar to undo.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -723,6 +1130,80 @@ private fun ExportPanel(state: EditorUiState, viewModel: StudioViewModel) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        Spacer(Modifier.height(14.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(StudioAccents.Teal.copy(alpha = 0.12f))
+                .padding(12.dp),
+        ) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge("♪", StudioAccents.Teal, size = 30.dp, glyphSize = 13)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Save audio only (M4A)", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Audio-only file with no video. Uses the ${settings.audioBitrateBps / 1000} kbps audio bitrate above, so the file is much smaller than the MP4.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StudioPill(
+                        text = "Whole timeline",
+                        selected = !state.audioExportClipOnly,
+                        onClick = { viewModel.setAudioExportClipOnly(false) },
+                    )
+                    StudioPill(
+                        text = "Selected clip: ${state.selectedClip?.name ?: "none"}",
+                        selected = state.audioExportClipOnly,
+                        onClick = { viewModel.setAudioExportClipOnly(true) },
+                    )
+                }
+                if (state.audioExporting) {
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(progress = { state.audioExportProgress }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        state.audioExportStatus ?: "Saving audio…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GradientButton(
+                        text = if (state.audioExporting) "Saving audio…" else "Save audio (.m4a)",
+                        glyph = if (state.audioExporting) null else "♪",
+                        onClick = { viewModel.startAudioExport() },
+                        enabled = !state.audioExporting && !state.exporting && duration > 0L,
+                    )
+                    if (state.audioExporting) TextButton(onClick = { viewModel.cancelAudioExport() }) { Text("Cancel") }
+                }
+                state.audioExportError?.let { error ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                state.audioExportResult?.let { result ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(result, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "A 1-minute mix at 128 kbps is about 1 MB as audio. Android 10+ saves to Music/Creator Studio.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

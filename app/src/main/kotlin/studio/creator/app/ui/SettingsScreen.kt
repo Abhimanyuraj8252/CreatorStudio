@@ -201,7 +201,7 @@ fun SettingsScreen(
                     accent = StudioAccents.Amber,
                 ) {
                     Column(Modifier.fillMaxWidth()) {
-                        InfoRow("Version", "0.11.0 (build 12)")
+                        InfoRow("Version", "0.12.0 (build 13)")
                         HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         InfoRow("License", "Apache-2.0")
                         HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

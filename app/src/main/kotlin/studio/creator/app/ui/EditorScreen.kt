@@ -51,16 +51,23 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -70,6 +77,8 @@ import studio.creator.app.ui.theme.StudioPalette
 import studio.creator.core.model.Clip
 import studio.creator.core.model.ClipKind
 import studio.creator.core.model.Micros
+import studio.creator.core.model.TextFont
+import studio.creator.core.model.TextStyleSpec
 import studio.creator.core.model.TimeMaps
 import studio.creator.core.model.Track
 import studio.creator.core.model.TrackKind
@@ -82,6 +91,7 @@ private val TRACK_HEIGHT = 44.dp
 private val TRACK_HEADER_WIDTH = 76.dp
 private val TIMELINE_MAX_HEIGHT = 190.dp
 private val WIDE_EDITOR_MIN_WIDTH = 840.dp
+private const val SNAP_DISTANCE_DP = 10f
 
 private fun microsToX(micros: Long, pps: Float, density: Float): Float =
     (micros / 1_000_000f) * pps * density
@@ -133,6 +143,7 @@ fun EditorScreen(state: EditorUiState, viewModel: StudioViewModel) {
                             PreviewArea(state, Modifier.weight(1f).fillMaxWidth())
                             TransportRow(state, viewModel)
                             TimelineArea(state, viewModel, Modifier.fillMaxWidth())
+                            ClipActionBar(state, viewModel)
                             ToolDock(state, viewModel, onPickVisual, onPickAudio)
                         }
                         Surface(
@@ -156,6 +167,7 @@ fun EditorScreen(state: EditorUiState, viewModel: StudioViewModel) {
                         if (state.panel != EditorPanel.NONE) {
                             PanelCard(state, viewModel, Modifier.fillMaxWidth().heightIn(max = 290.dp))
                         }
+                        ClipActionBar(state, viewModel)
                         ToolDock(state, viewModel, onPickVisual, onPickAudio)
                     }
                 }
@@ -186,7 +198,7 @@ private fun EditorTopBar(state: EditorUiState, viewModel: StudioViewModel) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${state.project.canvas.width}×${state.project.canvas.height} · ${state.project.canvas.fps.toDisplayString()} fps · ${formatClock(Micros(state.playheadMicros))} / ${formatClock(Micros(state.durationMicros))}",
+                    "${state.project.canvas.width}×${state.project.canvas.height} (${panelAspectLabel(state.project.canvas.width, state.project.canvas.height)}) · ${state.project.canvas.fps.toDisplayString()} fps · ${formatClock(Micros(state.playheadMicros))} / ${formatClock(Micros(state.durationMicros))}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -248,6 +260,57 @@ private fun InspectorHint(state: EditorUiState) {
     }
 }
 
+/**
+ * Draws a text clip in the Compose fallback preview with the same font, size, colour, outline,
+ * box and position as the GPU compositor and the export.
+ */
+private fun DrawScope.drawStyledText(text: String, spec: TextStyleSpec, alpha: Float, canvasSize: Size, measurer: TextMeasurer) {
+    if (text.isBlank() || canvasSize.width <= 0f || canvasSize.height <= 0f) return
+    val basePx = minOf(canvasSize.width, canvasSize.height) * 0.085f * spec.scale.coerceIn(TextStyleSpec.MIN_SCALE, TextStyleSpec.MAX_SCALE)
+    val fontFamily = when (spec.font) {
+        TextFont.SANS -> FontFamily.SansSerif
+        TextFont.DISPLAY -> FontFamily.SansSerif
+        TextFont.SERIF -> FontFamily.Serif
+        TextFont.MONO -> FontFamily.Monospace
+    }
+    val weight = if (spec.font == TextFont.DISPLAY || spec.bold) FontWeight.Black else FontWeight.Normal
+    val baseStyle = TextStyle(
+        color = Color(spec.colorArgb),
+        fontSize = (basePx / density).sp,
+        fontWeight = weight,
+        fontStyle = if (spec.italic) FontStyle.Italic else FontStyle.Normal,
+        fontFamily = fontFamily,
+        textAlign = TextAlign.Center,
+    )
+    val constraints = Constraints(maxWidth = (canvasSize.width * 0.9f).toInt().coerceAtLeast(1))
+    val layout = measurer.measure(AnnotatedString(text), style = baseStyle, constraints = constraints)
+    val centerX = spec.posX.coerceIn(0f, 1f) * canvasSize.width
+    val centerY = spec.posY.coerceIn(0f, 1f) * canvasSize.height
+    val left = (centerX - layout.size.width / 2f).coerceIn(2f, (canvasSize.width - layout.size.width - 2f).coerceAtLeast(2f))
+    val top = (centerY - layout.size.height / 2f).coerceIn(2f, (canvasSize.height - layout.size.height - 2f).coerceAtLeast(2f))
+    if (spec.bgArgb != 0L) {
+        val pad = basePx * 0.22f
+        drawRoundRect(
+            color = Color(spec.bgArgb),
+            topLeft = Offset(left - pad, top - pad * 0.4f),
+            size = Size(layout.size.width + pad * 2f, layout.size.height + pad * 0.8f),
+            cornerRadius = CornerRadius(basePx * 0.18f, basePx * 0.18f),
+        )
+    }
+    if (spec.strokeWidth > 0f) {
+        val outline = measurer.measure(
+            AnnotatedString(text),
+            style = baseStyle.copy(
+                color = Color(spec.strokeArgb),
+                drawStyle = Stroke(width = basePx * spec.strokeWidth.coerceIn(0f, TextStyleSpec.MAX_STROKE)),
+            ),
+            constraints = constraints,
+        )
+        drawText(outline, topLeft = Offset(left, top), alpha = alpha)
+    }
+    drawText(layout, topLeft = Offset(left, top), alpha = alpha)
+}
+
 @Composable
 private fun PreviewArea(state: EditorUiState, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
@@ -265,7 +328,6 @@ private fun PreviewArea(state: EditorUiState, modifier: Modifier) {
             Canvas(
                 Modifier
                     .size(canvasWidth, canvasHeight)
-                    .clip(RoundedCornerShape(12.dp))
                     .background(Color(project.canvas.backgroundArgb)),
             ) {
                 val composite = state.renderedFrame
@@ -281,17 +343,7 @@ private fun PreviewArea(state: EditorUiState, modifier: Modifier) {
                 } else active.forEach { clip ->
                     val alpha = clip.animatedValue("opacity", playhead, clip.opacity).coerceIn(0f, 1f)
                     when (clip.kind) {
-                        ClipKind.TEXT -> {
-                            val layout = measurer.measure(
-                                AnnotatedString(clip.text.orEmpty()),
-                                style = TextStyle(color = Color(clip.colorArgb), fontSize = 24.sp, fontWeight = FontWeight.Bold),
-                            )
-                            drawText(
-                                layout,
-                                topLeft = Offset((size.width - layout.size.width) / 2f, (size.height - layout.size.height) / 2f),
-                                alpha = alpha,
-                            )
-                        }
+                        ClipKind.TEXT -> drawStyledText(clip.text.orEmpty(), clip.textStyle, alpha, size, measurer)
                         ClipKind.COLOR -> drawRect(color = Color(clip.colorArgb).copy(alpha = alpha))
                         ClipKind.VIDEO, ClipKind.IMAGE -> {
                             val frame = if (state.previewFrameClipId == clip.id) state.previewFrame else null
@@ -402,15 +454,22 @@ private fun TimelineArea(state: EditorUiState, viewModel: StudioViewModel, modif
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Timeline", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1)
+            GlyphButton(
+                "⚑",
+                onClick = { viewModel.addMarkerAtPlayhead() },
+                tint = if (project.markers.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFFFFC857),
+                size = 32.dp,
+                glyphSize = 15,
+            )
             TextButton(
                 onClick = { viewModel.addTrack(TrackKind.VIDEO) },
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
             ) { Text("＋ Track", fontSize = 12.sp) }
-            GlyphButton("−", onClick = { pixelsPerSecond = (pixelsPerSecond - 15f).coerceAtLeast(20f) }, size = 34.dp, glyphSize = 18)
-            GlyphButton("＋", onClick = { pixelsPerSecond = (pixelsPerSecond + 15f).coerceAtMost(320f) }, size = 34.dp, glyphSize = 18)
+            GlyphButton("−", onClick = { pixelsPerSecond = (pixelsPerSecond - 15f).coerceAtLeast(20f) }, size = 32.dp, glyphSize = 18)
+            GlyphButton("＋", onClick = { pixelsPerSecond = (pixelsPerSecond + 15f).coerceAtMost(320f) }, size = 32.dp, glyphSize = 18)
             TextButton(
                 onClick = { viewModel.setPlayhead(0L) },
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
             ) { Text("Start", fontSize = 12.sp) }
         }
         Row(
@@ -512,6 +571,20 @@ private fun Ruler(state: EditorUiState, pixelsPerSecond: Float, modifier: Modifi
         val px = microsToX(playhead, pixelsPerSecond, density)
         drawLine(playheadColor, Offset(px, 0f), Offset(px, size.height), strokeWidth = 3f)
         drawCircle(playheadColor, radius = 4.5f, center = Offset(px, 5f))
+        // Yellow marker flags saved with the project.
+        state.project.markers.forEach { marker ->
+            val mx = microsToX(marker.timeMicros, pixelsPerSecond, density)
+            if (mx >= -12f && mx <= size.width + 12f) {
+                val flag = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(mx, 0f)
+                    lineTo(mx + 10f, 0f)
+                    lineTo(mx + 5f, 9f)
+                    close()
+                }
+                drawPath(flag, Color(0xFFFFC857))
+                drawLine(Color(0xFFFFC857), Offset(mx + 5f, 9f), Offset(mx + 5f, size.height), strokeWidth = 1.5f)
+            }
+        }
     }
 }
 
@@ -564,7 +637,11 @@ private fun TrackLane(
                         val clip = id?.let { clipId -> track.clips.firstOrNull { it.id == clipId } }
                         if (clip != null) {
                             val newStart = clip.timelineStartMicros + (dragDeltaDp / pixelsPerSecond * 1_000_000f).toLong()
-                            if (newStart != clip.timelineStartMicros) viewModel.moveClip(clip.id, newStart.coerceAtLeast(0L))
+                            if (newStart != clip.timelineStartMicros) {
+                                // Snap to the start and to the edges of other clips within 10 dp.
+                                val tolerance = (SNAP_DISTANCE_DP / pixelsPerSecond * 1_000_000f).toLong()
+                                viewModel.moveClip(clip.id, newStart.coerceAtLeast(0L), tolerance)
+                            }
                         }
                         dragClipId = null
                         dragDeltaDp = 0f
@@ -583,35 +660,70 @@ private fun TrackLane(
             val width = (clip.timelineDurationMicros / 1_000_000f * pixelsPerSecond * density).coerceAtLeast(6f)
             val selected = clip.id == selectedId
             val color = Color(clip.colorArgb)
-            drawRoundRect(
-                color = color.copy(alpha = if (selected) 0.92f else 0.62f),
-                topLeft = Offset(x, 5f),
-                size = Size(width, size.height - 10f),
-                cornerRadius = CornerRadius(8f, 8f),
-            )
+            val top = 5f
+            val boxHeight = (size.height - 10f).coerceAtLeast(1f)
+            val thumb: ImageBitmap? = clip.assetId?.let { state.thumbnails[it] }
+            val visual = clip.kind == ClipKind.VIDEO || clip.kind == ClipKind.IMAGE
+            if (thumb != null && visual && thumb.width > 0 && thumb.height > 0) {
+                // Repeat the cached media thumbnail across the clip like a film strip.
+                val tileWidth = (boxHeight * thumb.width / thumb.height.toFloat()).coerceAtLeast(14f)
+                clipRect(left = x, top = top, right = x + width, bottom = top + boxHeight) {
+                    var tileX = x
+                    var tiles = 0
+                    while (tileX < x + width && tiles < 48) {
+                        drawImage(
+                            image = thumb,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(thumb.width, thumb.height),
+                            dstOffset = IntOffset(tileX.toInt(), top.toInt()),
+                            dstSize = IntSize(tileWidth.toInt().coerceAtLeast(1), boxHeight.toInt().coerceAtLeast(1)),
+                            filterQuality = FilterQuality.Low,
+                        )
+                        tileX += tileWidth
+                        tiles++
+                    }
+                }
+                drawRoundRect(
+                    color = color.copy(alpha = if (selected) 0.18f else 0.34f),
+                    topLeft = Offset(x, top),
+                    size = Size(width, boxHeight),
+                    cornerRadius = CornerRadius(8f, 8f),
+                )
+            } else {
+                drawRoundRect(
+                    color = color.copy(alpha = if (selected) 0.92f else 0.62f),
+                    topLeft = Offset(x, top),
+                    size = Size(width, boxHeight),
+                    cornerRadius = CornerRadius(8f, 8f),
+                )
+            }
             if (selected) {
                 drawRoundRect(
                     color = Color.White,
-                    topLeft = Offset(x, 5f),
-                    size = Size(width, size.height - 10f),
+                    topLeft = Offset(x, top),
+                    size = Size(width, boxHeight),
                     cornerRadius = CornerRadius(8f, 8f),
                     style = Stroke(width = 2.5f),
                 )
             }
             // Real waveform peaks from the decoded audio track, resampled to the clip width.
+            // Audio clips show the waveform across the lane; video clips show it under the
+            // thumbnails so the sound of the video is visible on the timeline.
             val peaks = clip.assetId?.let { state.waveforms[it] }
-            if (peaks != null && peaks.isNotEmpty() && width > 28f) {
+            val audioClip = clip.kind == ClipKind.AUDIO
+            val waveformClip = audioClip || clip.kind == ClipKind.VIDEO
+            if (!clip.muted && waveformClip && peaks != null && peaks.isNotEmpty() && width > 28f) {
                 val bars = (width / (3.2f * density)).toInt().coerceIn(8, 240)
                 val resampled = Waveform.resample(peaks, bars)
                 val padX = 4f * density
                 val usable = (width - padX * 2f).coerceAtLeast(1f)
                 val step = usable / bars
                 val barWidth = (step * 0.62f).coerceAtLeast(1f)
-                val top = 8f
+                val barTop = if (thumb != null && clip.kind == ClipKind.VIDEO) size.height * 0.5f else 8f
                 val bottom = size.height - 8f
-                val middle = (top + bottom) / 2f
-                val maxAmp = ((bottom - top) / 2f).coerceAtLeast(1f)
-                val barColor = Color.White.copy(alpha = 0.55f)
+                val middle = (barTop + bottom) / 2f
+                val maxAmp = ((bottom - barTop) / 2f).coerceAtLeast(1f)
+                val barColor = Color.White.copy(alpha = if (audioClip) 0.62f else 0.55f)
                 resampled.forEachIndexed { index, peak ->
                     val half = ((peak.coerceIn(0f, 1f)) * maxAmp).coerceAtLeast(0.6f)
                     drawRoundRect(
@@ -622,16 +734,22 @@ private fun TrackLane(
                     )
                 }
             }
-            if (width > 46f && peaks == null) {
-                drawText(
-                    textMeasurer = measurer,
-                    text = clipLabel(clip),
-                    topLeft = Offset(x + 6f, 12f),
+            if (width > 46f) {
+                val layout = measurer.measure(
+                    AnnotatedString(clipLabel(clip)),
                     style = TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium),
-                    overflow = TextOverflow.Ellipsis,
                     maxLines = 1,
-                    size = Size((width - 10f).coerceAtLeast(1f), size.height - 12f),
                 )
+                val chipWidth = minOf(layout.size.width + 10f, (width - 8f).coerceAtLeast(1f))
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.5f),
+                    topLeft = Offset(x + 4f, top + 4f),
+                    size = Size(chipWidth, layout.size.height + 4f),
+                    cornerRadius = CornerRadius(4f, 4f),
+                )
+                clipRect(left = x + 4f, top = top + 4f, right = x + 4f + chipWidth, bottom = top + 4f + layout.size.height) {
+                    drawText(layout, topLeft = Offset(x + 6f, top + 4f))
+                }
             }
         }
         val playheadX = microsToX(playhead, pixelsPerSecond, density)
@@ -641,11 +759,78 @@ private fun TrackLane(
 
 private fun clipLabel(clip: Clip): String {
     val name = clip.name
-    return when (val speed = clip.speed) {
+    val base = when (val speed = clip.speed) {
         is studio.creator.core.model.SpeedSpec.Constant -> "$name · ${speed.rate.toDisplayString()}x"
         is studio.creator.core.model.SpeedSpec.Reverse -> "$name · reverse ${speed.rate.toDisplayString()}x"
         is studio.creator.core.model.SpeedSpec.Hold -> "$name · hold"
         is studio.creator.core.model.SpeedSpec.Ramp -> "$name · ramp"
+    }
+    return if (clip.muted) "$base · muted" else base
+}
+
+/**
+ * Context bar shown above the tool dock when a clip is selected. It lists every action that
+ * works on the selected clip, so the clip tools are always right below the timeline.
+ */
+@Composable
+private fun ClipActionBar(state: EditorUiState, viewModel: StudioViewModel) {
+    val clip = state.selectedClip ?: return
+    val hasSound = clip.kind == ClipKind.AUDIO || clip.kind == ClipKind.VIDEO
+    val visual = clip.kind == ClipKind.VIDEO || clip.kind == ClipKind.IMAGE
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
+        Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Selected: ${clip.name} · ${formatClock(Micros(clip.timelineDurationMicros))}" + (if (clip.muted) " · muted" else ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { viewModel.selectClip(null) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+                ) { Text("Deselect", fontSize = 11.sp) }
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ClipChip("✂ Split", StudioAccents.Amber) { viewModel.splitAtPlayhead() }
+                ClipChip("Trim", StudioAccents.Teal) { viewModel.setPanel(EditorPanel.CLIP) }
+                ClipChip("Speed", StudioAccents.Violet) { viewModel.setPanel(EditorPanel.SPEED) }
+                if (hasSound) ClipChip("Volume", StudioAccents.Teal) { viewModel.setPanel(EditorPanel.AUDIO) }
+                if (hasSound) ClipChip(if (clip.muted) "Unmute" else "Mute", StudioAccents.Cyan) { viewModel.toggleSelectedMute() }
+                if (clip.kind == ClipKind.VIDEO) ClipChip("♪ Extract audio", StudioAccents.Teal) { viewModel.extractAudioFromSelected() }
+                if (visual) ClipChip("Look", StudioAccents.Rose) { viewModel.setPanel(EditorPanel.LOOK) }
+                if (clip.kind == ClipKind.TEXT) ClipChip("Edit text", StudioAccents.Blue) { viewModel.setPanel(EditorPanel.TEXT) }
+                ClipChip("⧉ Duplicate", StudioAccents.Violet) { viewModel.duplicateSelected() }
+                ClipChip("✕ Delete", StudioAccents.Rose) { viewModel.deleteSelected() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClipChip(label: String, accent: Color, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(accent.copy(alpha = 0.2f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 
@@ -668,6 +853,7 @@ private fun ToolDock(
             DockItem("Media", "＋", selected = false, enabled = !state.importing, accent = StudioAccents.Blue, onClick = onPickVisual)
             DockItem("Audio", "♪", selected = false, enabled = !state.importing, accent = StudioAccents.Cyan, onClick = onPickAudio)
             DockItem("Split", "✂", selected = false, accent = StudioAccents.Amber, onClick = { viewModel.splitAtPlayhead() })
+            DockItem("Clip", "✎", selected = state.panel == EditorPanel.CLIP, accent = StudioAccents.Teal, onClick = { viewModel.setPanel(EditorPanel.CLIP) })
             DockItem("Speed", "»", selected = state.panel == EditorPanel.SPEED, accent = StudioAccents.Violet, onClick = { viewModel.setPanel(EditorPanel.SPEED) })
             DockItem("Volume", "◉", selected = state.panel == EditorPanel.AUDIO, accent = StudioAccents.Teal, onClick = { viewModel.setPanel(EditorPanel.AUDIO) })
             DockItem("Look", "◐", selected = state.panel == EditorPanel.LOOK, accent = StudioAccents.Rose, onClick = { viewModel.setPanel(EditorPanel.LOOK) })

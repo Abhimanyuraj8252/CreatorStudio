@@ -38,7 +38,13 @@ object FrameExtractor {
             inSampleSize = sampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val decoded = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
+        val decoded = try {
+            BitmapFactory.decodeFile(file.absolutePath, options)
+        } catch (_: OutOfMemoryError) {
+            null
+        } catch (_: Exception) {
+            null
+        } ?: return null
         return scaleDown(decoded, maxSizePx)
     }
 

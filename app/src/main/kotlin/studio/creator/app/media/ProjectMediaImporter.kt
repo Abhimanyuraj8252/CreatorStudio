@@ -55,7 +55,7 @@ class ProjectMediaImporter(private val context: Context, private val repository:
             val input = resolver.openInputStream(uri) ?: throw IOException("The selected file could not be opened.")
             input.use { source ->
                 FileOutputStream(tmp).use { out ->
-                    val buffer = ByteArray(256 * 1024)
+                    val buffer = ByteArray(COPY_BUFFER_BYTES)
                     while (true) {
                         val read = source.read(buffer)
                         if (read < 0) break
@@ -67,8 +67,10 @@ class ProjectMediaImporter(private val context: Context, private val repository:
                         digest.update(buffer, 0, read)
                         out.write(buffer, 0, read)
                     }
+                    // No fsync here: the copy is renamed into place right away and a power loss
+                    // during an import only loses a draft file. Sync on large videos made the
+                    // import much slower.
                     out.flush()
-                    runCatching { out.fd.sync() }
                 }
             }
             if (totalBytes == 0L) throw IOException("$displayName is empty.")
@@ -139,5 +141,6 @@ class ProjectMediaImporter(private val context: Context, private val repository:
     companion object {
         const val MAX_IMPORT_BYTES = 8L * 1024 * 1024 * 1024
         private const val MIN_FREE_RESERVE_BYTES = 64L * 1024 * 1024
+        private const val COPY_BUFFER_BYTES = 1024 * 1024
     }
 }

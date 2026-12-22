@@ -251,25 +251,182 @@ object TimelineOps {
         return OpResult.Ok(project.copy(name = trimmed, modifiedAtEpochMs = System.currentTimeMillis()))
     }
 
-    fun addTextClip(project: Project, atMicros: Long, text: String, durationMicros: Long = 3_000_000L): OpResult {
+    fun addTextClip(
+        project: Project,
+        atMicros: Long,
+        text: String,
+        durationMicros: Long = 3_000_000L,
+        style: TextStyleSpec = TextStyleSpec.DEFAULT,
+    ): OpResult {
+        if (!style.isValid()) return OpResult.Error("Text style is out of range.")
+        if (text.isBlank()) return OpResult.Error("Text cannot be empty.")
+        if (text.length > MAX_TEXT_LENGTH) return OpResult.Error("Text is too long (max $MAX_TEXT_LENGTH characters).")
+        if (durationMicros <= 0L) return OpResult.Error("Text duration must be greater than zero.")
         val targetTrack = project.tracks.firstOrNull { it.kind == TrackKind.TEXT }
             ?: return addTrack(project, TrackKind.TEXT, "Text 1").let { result ->
                 val withTrack = (result as OpResult.Ok).project
-                addTextClip(withTrack, atMicros, text, durationMicros)
+                addTextClip(withTrack, atMicros, text, durationMicros, style)
             }
         val clip = Clip(
             id = Ids.newId("clp"),
             kind = ClipKind.TEXT,
-            name = text.take(18).ifBlank { "Text" },
+            name = text.lineSequence().first().trim().take(18).ifBlank { "Text" },
             timelineStartMicros = atMicros.coerceAtLeast(0L),
             timelineDurationMicros = durationMicros,
             sourceInMicros = 0L,
             sourceDurationMicros = durationMicros,
-            colorArgb = 0xFFFFFFFF,
+            colorArgb = 0xFF8B6CF6,
             text = text,
+            textStyle = style,
         )
         return addClip(project, targetTrack.id, clip)
     }
+
+    /**
+     * Changes the text, style and (optionally) the length of a text clip in one validated edit.
+     * The text clip stays where it is on the timeline.
+     */
+    fun setTextStyle(
+        project: Project,
+        clipId: String,
+        style: TextStyleSpec,
+        text: String? = null,
+        durationMicros: Long? = null,
+    ): OpResult {
+        if (!style.isValid()) {
+            return OpResult.Error(
+                "Text style is out of range: size ${TextStyleSpec.MIN_SCALE} to ${TextStyleSpec.MAX_SCALE}, " +
+                    "outline 0 to ${TextStyleSpec.MAX_STROKE}, position 0 to 1."
+            )
+        }
+        val clip = project.findClip(clipId)?.second ?: return OpResult.Error("Clip not found.")
+        if (clip.kind != ClipKind.TEXT) return OpResult.Error("Text styles apply to text clips.")
+        val nextText = (text ?: clip.text).orEmpty()
+        if (nextText.isBlank()) return OpResult.Error("Text cannot be empty.")
+        if (nextText.length > MAX_TEXT_LENGTH) return OpResult.Error("Text is too long (max $MAX_TEXT_LENGTH characters).")
+        val nextDuration = durationMicros ?: clip.timelineDurationMicros
+        if (nextDuration < 100_000L) return OpResult.Error("Text duration must be at least 0.1 seconds.")
+        val updated = clip.copy(
+            text = nextText,
+            textStyle = style,
+            name = nextText.lineSequence().first().trim().take(18).ifBlank { "Text" },
+            timelineDurationMicros = nextDuration,
+            sourceDurationMicros = maxOf(nextDuration, clip.sourceDurationMicros),
+        )
+        return mapClip(project, clipId) { updated }
+    }
+
+    /** Switches the sound of an audio or video clip on or off without deleting the clip. */
+    fun setClipMuted(project: Project, clipId: String, muted: Boolean): OpResult {
+        val found = project.findClip(clipId) ?: return OpResult.Error("Clip not found.")
+        if (found.second.kind != ClipKind.AUDIO && found.second.kind != ClipKind.VIDEO) {
+            return OpResult.Error("Only audio and video clips have sound.")
+        }
+        return mapClip(project, clipId) { it.copy(muted = muted) }
+    }
+
+    /**
+     * Moves the sound of a video clip onto its own audio clip that starts and ends with the video,
+     * and mutes the video clip so the sound is not played twice. The new audio clip can be edited
+     * (volume, fades, speed, split, move, delete) like any other audio clip.
+     */
+    fun extractAudio(project: Project, clipId: String): OpResult {
+        val found = project.findClip(clipId) ?: return OpResult.Error("Clip not found.")
+        val clip = found.second
+        if (clip.kind != ClipKind.VIDEO) return OpResult.Error("Audio can be extracted from a video clip.")
+        val asset = clip.assetId?.let { project.findAsset(it) } ?: return OpResult.Error("The video file is missing.")
+        if (!asset.hasAudio) return OpResult.Error("${clip.name} has no audio track.")
+        if (clip.muted) return OpResult.Error("${clip.name} audio is already muted or extracted.")
+        val alreadyOnAudioTrack = project.tracks
+            .filter { it.kind == TrackKind.AUDIO }
+            .flatMap { it.clips }
+            .any {
+                it.assetId == asset.id && it.timelineStartMicros == clip.timelineStartMicros &&
+                    it.timelineDurationMicros == clip.timelineDurationMicros
+            }
+        if (alreadyOnAudioTrack) return OpResult.Error("The audio of this clip is already on an audio track.")
+        var working = project
+        val audioTrack = working.tracks.firstOrNull { it.kind == TrackKind.AUDIO } ?: run {
+            val added = addTrack(working, TrackKind.AUDIO, "") as OpResult.Ok
+            working = added.project
+            working.tracks.last { it.kind == TrackKind.AUDIO }
+        }
+        val audioClip = Clip(
+            id = Ids.newId("clp"),
+            kind = ClipKind.AUDIO,
+            name = (clip.name + " · audio").take(80),
+            timelineStartMicros = clip.timelineStartMicros,
+            timelineDurationMicros = clip.timelineDurationMicros,
+            sourceInMicros = clip.sourceInMicros,
+            sourceDurationMicros = clip.sourceDurationMicros,
+            speed = clip.speed,
+            colorArgb = 0xFF19B5A5,
+            volumeDb = clip.volumeDb,
+            fadeInMicros = clip.fadeInMicros,
+            fadeOutMicros = clip.fadeOutMicros,
+            assetId = asset.id,
+        )
+        val withAudio = when (val added = addClip(working, audioTrack.id, audioClip)) {
+            is OpResult.Error -> return added
+            is OpResult.Ok -> added.project
+        }
+        return setClipMuted(withAudio, clipId, true)
+    }
+
+    /** Adds a yellow marker on the ruler at [timeMicros]. Markers are saved with the project. */
+    fun addMarker(project: Project, timeMicros: Long, label: String? = null): OpResult {
+        if (timeMicros < 0L) return OpResult.Error("Marker time cannot be negative.")
+        if (project.markers.size >= MAX_MARKERS) return OpResult.Error("A project can have at most $MAX_MARKERS markers.")
+        val text = label?.trim()?.take(40)?.takeIf { it.isNotEmpty() } ?: "M${project.markers.size + 1}"
+        val marker = Marker(id = Ids.newId("mrk"), timeMicros = timeMicros, label = text)
+        return OpResult.Ok(project.copy(markers = project.markers + marker, modifiedAtEpochMs = System.currentTimeMillis()))
+    }
+
+    fun clearMarkers(project: Project): OpResult =
+        OpResult.Ok(project.copy(markers = emptyList(), modifiedAtEpochMs = System.currentTimeMillis()))
+
+    /**
+     * Snaps a clip move to the timeline start, the playhead is not part of the project, or the
+     * start/end of any other clip when an edge is within [toleranceMicros]. Returns the new start.
+     */
+    fun snapMoveStart(
+        project: Project,
+        clipId: String,
+        durationMicros: Long,
+        desiredStartMicros: Long,
+        toleranceMicros: Long,
+    ): Long {
+        val clamped = desiredStartMicros.coerceAtLeast(0L)
+        if (toleranceMicros <= 0L || durationMicros <= 0L) return clamped
+        var best = clamped
+        var bestDelta = toleranceMicros + 1
+        val edges = ArrayList<Long>(2 + project.tracks.sumOf { it.clips.size } * 2)
+        edges += 0L
+        for (track in project.tracks) {
+            for (clip in track.clips) {
+                if (clip.id == clipId) continue
+                edges += clip.timelineStartMicros
+                edges += clip.timelineEndMicros
+            }
+        }
+        val desiredEnd = clamped + durationMicros
+        for (edge in edges) {
+            val startDelta = kotlin.math.abs(edge - clamped)
+            if (startDelta <= toleranceMicros && startDelta < bestDelta) {
+                bestDelta = startDelta
+                best = edge
+            }
+            val endDelta = kotlin.math.abs(edge - desiredEnd)
+            if (endDelta <= toleranceMicros && endDelta < bestDelta) {
+                bestDelta = endDelta
+                best = edge - durationMicros
+            }
+        }
+        return best.coerceAtLeast(0L)
+    }
+
+    const val MAX_TEXT_LENGTH = 500
+    const val MAX_MARKERS = 200
 
     /**
      * Adds imported media as a clip on a matching track, creating the track when needed.

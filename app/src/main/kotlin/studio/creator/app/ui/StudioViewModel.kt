@@ -14,6 +14,7 @@ import studio.creator.app.ai.AiSettingsStore
 import studio.creator.app.audio.PcmDecoder
 import studio.creator.app.audio.PcmFile
 import studio.creator.app.audio.PreviewAudioPlayer
+import studio.creator.app.export.AudioExporter
 import studio.creator.app.export.Mp4Exporter
 import studio.creator.app.media.MediaCaches
 import studio.creator.app.media.PreviewFrameLoader
@@ -55,6 +56,9 @@ import studio.creator.core.model.RateParseResult
 import studio.creator.core.model.SpeedSpec
 import studio.creator.core.model.TimeMaps
 import studio.creator.core.model.TimelineOps
+import studio.creator.core.model.TextFont
+import studio.creator.core.model.TextStyleSpec
+import studio.creator.core.model.TextStylePresets
 import studio.creator.core.model.Track
 import studio.creator.core.model.TrackKind
 import studio.creator.core.model.UndoStack
@@ -77,7 +81,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.concurrent.ConcurrentHashMap
 
-enum class EditorPanel { NONE, SPEED, AUDIO, LOOK, RATIO, TEXT, EXPORT }
+enum class EditorPanel { NONE, SPEED, AUDIO, LOOK, RATIO, TEXT, CLIP, EXPORT }
 
 data class EditorUiState(
     val project: Project,
@@ -115,6 +119,32 @@ data class EditorUiState(
     /** GPU-composited frame of all visible layers; null when the Compose fallback is used. */
     val renderedFrame: ImageBitmap? = null,
     val waveforms: Map<String, List<Float>> = emptyMap(),
+    /** Cached timeline thumbnails keyed by asset id. */
+    val thumbnails: Map<String, ImageBitmap> = emptyMap(),
+    /** Text panel inputs for new text and for the selected text clip. */
+    val textFont: TextFont = TextFont.SANS,
+    val textBold: Boolean = true,
+    val textItalic: Boolean = false,
+    val textScale: Float = 1f,
+    val textColorArgb: Long = 0xFFFFFFFF,
+    val textStrokeArgb: Long = 0xFF101014,
+    val textStrokeWidth: Float = 0f,
+    val textBgArgb: Long = 0L,
+    val textPosX: Float = 0.5f,
+    val textPosY: Float = 0.5f,
+    val textPresetName: String? = "Classic",
+    val textError: String? = null,
+    /** Clip panel inputs: timeline start and end in seconds. */
+    val trimStartInput: String = "0",
+    val trimEndInput: String = "0",
+    val trimError: String? = null,
+    /** Audio-only export (M4A) controls. */
+    val audioExportClipOnly: Boolean = false,
+    val audioExporting: Boolean = false,
+    val audioExportProgress: Float = 0f,
+    val audioExportStatus: String? = null,
+    val audioExportResult: String? = null,
+    val audioExportError: String? = null,
     val importing: Boolean = false,
     val importStatus: String? = null,
     val exporting: Boolean = false,
@@ -125,6 +155,21 @@ data class EditorUiState(
     val selectedClip: Clip? get() = selectedClipId?.let { project.findClip(it)?.second }
     val selectedTrack: Track? get() = selectedClipId?.let { project.findClip(it)?.first }
     val durationMicros: Long get() = project.durationMicros
+
+    /** Current text style inputs as one spec; used to add or update a text clip. */
+    val textStyle: TextStyleSpec
+        get() = TextStyleSpec(
+            font = textFont,
+            bold = textBold,
+            italic = textItalic,
+            scale = textScale,
+            colorArgb = textColorArgb,
+            strokeArgb = textStrokeArgb,
+            strokeWidth = textStrokeWidth,
+            bgArgb = textBgArgb,
+            posX = textPosX,
+            posY = textPosY,
+        )
 }
 
 /** State of the AI tools screen: Script, Captions and Auto edit share one flow. */
@@ -180,6 +225,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var audioJob: Job? = null
     private var previewJob: Job? = null
     private var exportJob: Job? = null
+    private var audioExportJob: Job? = null
     private var aiToolJob: Job? = null
     private var mediaCacheJob: Job? = null
 
@@ -228,22 +274,30 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            val created = withContext(Dispatchers.IO) {
-                val index = repository.list().count { it.kind == kind } + 1
-                val title = name?.trim()?.takeIf { it.isNotEmpty() } ?: defaultProjectName(kind, index)
-                val blank = ProjectFactory.create(
-                    name = title,
-                    kind = kind,
-                    canvas = canvas ?: Canvas(1080, 1920, Rational(30, 1)),
-                    nowEpochMs = System.currentTimeMillis(),
-                )
-                repository.commit(blank)
-                blank
-            }
-            _projects.value = withContext(Dispatchers.IO) { repository.list() }
-            openEditor(created.id)
-            if (_editor.value?.project?.id == created.id) {
-                importMediaInternal(uris, fitCanvasToFirstMedia = fitCanvas)
+            try {
+                val created = withContext(Dispatchers.IO) {
+                    val index = repository.list().count { it.kind == kind } + 1
+                    val title = name?.trim()?.takeIf { it.isNotEmpty() } ?: defaultProjectName(kind, index)
+                    val blank = ProjectFactory.create(
+                        name = title,
+                        kind = kind,
+                        canvas = canvas ?: Canvas(1080, 1920, Rational(30, 1)),
+                        nowEpochMs = System.currentTimeMillis(),
+                    )
+                    repository.commit(blank)
+                    blank
+                }
+                _projects.value = withContext(Dispatchers.IO) { runCatching { repository.list() }.getOrDefault(emptyList()) }
+                openEditor(created.id)
+                if (_editor.value?.project?.id == created.id) {
+                    importMediaInternal(uris, fitCanvasToFirstMedia = fitCanvas)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Never let a media or storage failure close the app.
+                update { it.copy(importing = false, importStatus = null, message = "Could not start the project: ${e.message ?: "unknown error"}") }
+                refreshProjects()
             }
         }
     }
@@ -260,11 +314,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private suspend fun openEditor(id: String) {
+        try {
+            openEditorInternal(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // A broken project file or a storage problem must not close the app.
+            _editor.value = null
+            refreshProjects()
+        }
+    }
+
+    private suspend fun openEditorInternal(id: String) {
         run {
             val loaded = withContext(Dispatchers.IO) {
-                val saved = repository.load(id) ?: return@withContext null
-                val autosave = repository.loadAutosave(id)
-                val autosaveTime = repository.autosaveModifiedAt(id) ?: 0L
+                val saved = runCatching { repository.load(id) }.getOrNull() ?: return@withContext null
+                val autosave = runCatching { repository.loadAutosave(id) }.getOrNull()
+                val autosaveTime = runCatching { repository.autosaveModifiedAt(id) }.getOrNull() ?: 0L
                 val chosen = if (autosave != null && autosaveTime > saved.modifiedAtEpochMs && autosave.id == saved.id) {
                     autosave to "Recovered unsaved changes from autosave."
                 } else {
@@ -274,13 +340,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     .filter { it.hasAudio }
                     .mapNotNull { asset -> mediaCaches.loadWaveform(asset.id)?.let { asset.id to it } }
                     .toMap()
-                Triple(chosen.first, chosen.second, waveforms)
+                val thumbnails = chosen.first.assets
+                    .filter { it.kind != MediaKind.AUDIO }
+                    .mapNotNull { asset -> mediaCaches.loadThumbnail(asset.id)?.let { asset.id to it.asImageBitmap() } }
+                    .toMap()
+                Triple(chosen.first, chosen.second, waveforms to thumbnails)
             }
             if (loaded == null) {
-                _projects.value = withContext(Dispatchers.IO) { repository.list() }
+                _projects.value = withContext(Dispatchers.IO) { runCatching { repository.list() }.getOrDefault(emptyList()) }
                 return@run
             }
-            val (project, message, waveforms) = loaded
+            val (project, message, caches) = loaded
+            val (waveforms, thumbnails) = caches
             stopPlayback()
             previewJob?.cancel()
             history = UndoStack(project)
@@ -293,6 +364,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 panel = EditorPanel.NONE,
                 message = message,
                 waveforms = waveforms,
+                thumbnails = thumbnails,
                 exportSettings = EXPORT_SMART_DEFAULT.copy(
                     width = exportWidth,
                     height = exportHeight,
@@ -302,6 +374,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 exportBitrateInput = (exportBps / 1000).toString(),
             )
             refreshPreviewFrame()
+            val missingCaches = project.assets.filter { asset ->
+                (asset.kind != MediaKind.AUDIO && asset.id !in thumbnails) ||
+                    (asset.hasAudio && asset.id !in waveforms)
+            }
+            if (missingCaches.isNotEmpty()) buildMediaCachesInBackground(project.id, missingCaches)
         }
     }
 
@@ -309,6 +386,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun closeEditor() {
         previewJob?.cancel()
         exportJob?.cancel()
+        audioExportJob?.cancel()
         mediaCacheJob?.cancel()
         stopPlayback()
         stopAudio()
@@ -802,7 +880,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     /** Imports picked content URIs: copies files, probes them, and adds one clip per file. */
     fun importMedia(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        viewModelScope.launch { importMediaInternal(uris) }
+        viewModelScope.launch {
+            try {
+                importMediaInternal(uris)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                update { it.copy(importing = false, importStatus = null, message = "Import failed: ${e.message ?: "unknown error"}") }
+            }
+        }
     }
 
     /**
@@ -818,78 +904,92 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val projectId = state.project.id
-        update { it.copy(importing = true, importStatus = "Copying 0 of ${uris.size}…") }
-        val imported = ArrayList<MediaAsset>()
-        val errors = ArrayList<String>()
-        val knownAssets = state.project.assets.toMutableList()
-        withContext(Dispatchers.IO) {
-            uris.forEachIndexed { index, uri ->
-                update { current -> current.copy(importStatus = "Copying ${index + 1} of ${uris.size}…") }
-                runCatching { mediaImporter.import(projectId, uri, knownAssets) }
-                    .onSuccess { asset ->
-                        imported += asset
-                        if (knownAssets.none { it.id == asset.id }) knownAssets += asset
-                    }
-                    .onFailure { error -> errors += (error.message ?: "Import failed.") }
+        try {
+            update { it.copy(importing = true, importStatus = "Copying 0 of ${uris.size}…") }
+            val imported = ArrayList<MediaAsset>()
+            val errors = ArrayList<String>()
+            val knownAssets = state.project.assets.toMutableList()
+            withContext(Dispatchers.IO) {
+                uris.forEachIndexed { index, uri ->
+                    update { current -> current.copy(importStatus = "Copying ${index + 1} of ${uris.size}…") }
+                    runCatching { mediaImporter.import(projectId, uri, knownAssets) }
+                        .onSuccess { asset ->
+                            imported += asset
+                            if (knownAssets.none { it.id == asset.id }) knownAssets += asset
+                        }
+                        .onFailure { error -> errors += (error.message ?: "Import failed.") }
+                }
             }
-        }
-        val stack = history
-        if (stack == null || _editor.value?.project?.id != projectId) {
-            update { it.copy(importing = false, importStatus = null) }
-            return
-        }
-        val beforeIds = stack.present.tracks.flatMap { it.clips }.map { it.id }.toSet()
-        val startAt = _editor.value?.playheadMicros ?: 0L
-        var cursor = startAt
-        var importedClips = 0
+            val stack = history
+            if (stack == null || _editor.value?.project?.id != projectId) {
+                update { it.copy(importing = false, importStatus = null) }
+                return
+            }
+            val beforeIds = stack.present.tracks.flatMap { it.clips }.map { it.id }.toSet()
+            val startAt = _editor.value?.playheadMicros ?: 0L
+            var cursor = startAt
+            var importedClips = 0
 
-        // A project started from the picker fits its canvas to the first video or photo.
-        if (fitCanvasToFirstMedia && imported.isNotEmpty() && stack.present.tracks.all { it.clips.isEmpty() }) {
-            val fitted = fittedCanvas(imported.first(), stack.present.canvas)
-            if (fitted.width != stack.present.canvas.width || fitted.height != stack.present.canvas.height) {
-                when (val result = stack.execute(EditorCommand.SetCanvas(fitted.width, fitted.height))) {
+            // A project started from the picker fits its canvas to the first video or photo.
+            if (fitCanvasToFirstMedia && imported.isNotEmpty() && stack.present.tracks.all { it.clips.isEmpty() }) {
+                val fitted = fittedCanvas(imported.first(), stack.present.canvas)
+                if (fitted.width != stack.present.canvas.width || fitted.height != stack.present.canvas.height) {
+                    when (val result = stack.execute(EditorCommand.SetCanvas(fitted.width, fitted.height))) {
+                        is OpResult.Ok -> {
+                            onProjectChanged("Canvas fitted to media", result.project)
+                            resetExportForCanvas(fitted)
+                        }
+                        is OpResult.Error -> notify(result.message)
+                    }
+                }
+            }
+
+            for (asset in imported) {
+                val duration = if (asset.kind == MediaKind.IMAGE) MediaDefaults.STILL_CLIP_DURATION_MICROS else asset.durationMicros
+                when (val result = stack.execute(EditorCommand.ImportMedia(asset, atMicros = cursor))) {
+                    is OpResult.Error -> errors += "${asset.displayName}: ${result.message}"
                     is OpResult.Ok -> {
-                        onProjectChanged("Canvas fitted to media", result.project)
-                        resetExportForCanvas(fitted)
+                        importedClips++
+                        cursor += duration
                     }
-                    is OpResult.Error -> notify(result.message)
                 }
             }
-        }
-
-        for (asset in imported) {
-            val duration = if (asset.kind == MediaKind.IMAGE) MediaDefaults.STILL_CLIP_DURATION_MICROS else asset.durationMicros
-            when (val result = stack.execute(EditorCommand.ImportMedia(asset, atMicros = cursor))) {
-                is OpResult.Error -> errors += "${asset.displayName}: ${result.message}"
-                is OpResult.Ok -> {
-                    importedClips++
-                    cursor += duration
+            if (importedClips > 0) {
+                val finalProject = stack.present
+                val newClips = finalProject.tracks.flatMap { it.clips }.filter { it.id !in beforeIds }
+                val selected = newClips.maxByOrNull { it.timelineStartMicros }?.id
+                update { current ->
+                    current.copy(
+                        selectedClipId = selected ?: current.selectedClipId,
+                        playheadMicros = startAt.coerceIn(0L, finalProject.durationMicros),
+                        importing = false,
+                        importStatus = null,
+                    )
                 }
+                onProjectChanged("Imported $importedClips ${if (importedClips == 1) "file" else "files"}", finalProject, selected)
+                if (selected != null) selectClip(selected)
+                buildMediaCachesInBackground(projectId, imported)
+            } else {
+                update { it.copy(importing = false, importStatus = null) }
             }
-        }
-        if (importedClips > 0) {
-            val finalProject = stack.present
-            val newClips = finalProject.tracks.flatMap { it.clips }.filter { it.id !in beforeIds }
-            val selected = newClips.maxByOrNull { it.timelineStartMicros }?.id
-            update { current ->
-                current.copy(
-                    selectedClipId = selected ?: current.selectedClipId,
-                    playheadMicros = startAt.coerceIn(0L, finalProject.durationMicros),
+            if (errors.isNotEmpty()) {
+                val prefix = if (importedClips > 0) "Imported $importedClips. Some files were skipped: " else "Import failed: "
+                notify((prefix + errors.joinToString("; ")).take(240))
+            } else {
+                notify("Imported $importedClips ${if (importedClips == 1) "file" else "files"}.")
+            }
+        } catch (e: CancellationException) {
+            update { it.copy(importing = false, importStatus = null) }
+            throw e
+        } catch (e: Throwable) {
+            // Any failure during copy, probe or decode ends in a message, never in a closed app.
+            update {
+                it.copy(
                     importing = false,
                     importStatus = null,
+                    message = "Import failed: ${e.message ?: "unknown error"}",
                 )
             }
-            onProjectChanged("Imported $importedClips ${if (importedClips == 1) "file" else "files"}", finalProject, selected)
-            if (selected != null) selectClip(selected)
-            buildMediaCachesInBackground(projectId, imported)
-        } else {
-            update { it.copy(importing = false, importStatus = null) }
-        }
-        if (errors.isNotEmpty()) {
-            val prefix = if (importedClips > 0) "Imported $importedClips. Some files were skipped: " else "Import failed: "
-            notify((prefix + errors.joinToString("; ")).take(240))
-        } else {
-            notify("Imported $importedClips ${if (importedClips == 1) "file" else "files"}.")
         }
     }
 
@@ -898,36 +998,70 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (assets.isEmpty()) return
         mediaCacheJob?.cancel()
         mediaCacheJob = viewModelScope.launch {
-            for (asset in assets) {
-                val peaks = withContext(Dispatchers.IO) {
-                    runCatching { mediaCaches.ensureThumbnail(projectId, asset, repository) }
-                    if (asset.hasAudio) {
-                        runCatching { mediaCaches.ensureWaveform(projectId, asset, repository) }
-                        mediaCaches.loadWaveform(asset.id)
-                    } else null
-                }
-                if (peaks != null) {
-                    update { current ->
-                        if (current.project.id == projectId) current.copy(waveforms = current.waveforms + (asset.id to peaks))
-                        else current
+            try {
+                for (asset in assets) {
+                    val result = withContext(Dispatchers.IO) {
+                        var thumbnail: Bitmap? = null
+                        if (asset.kind != MediaKind.AUDIO) {
+                            runCatching { mediaCaches.ensureThumbnail(projectId, asset, repository) }
+                            thumbnail = runCatching { mediaCaches.loadThumbnail(asset.id) }.getOrNull()
+                        }
+                        var peaks: List<Float>? = null
+                        if (asset.hasAudio) {
+                            runCatching { mediaCaches.ensureWaveform(projectId, asset, repository) }
+                            peaks = runCatching { mediaCaches.loadWaveform(asset.id) }.getOrNull()
+                        }
+                        thumbnail to peaks
+                    }
+                    val (thumbnail, peaks) = result
+                    if (thumbnail != null || peaks != null) {
+                        update { current ->
+                            if (current.project.id != projectId) current
+                            else current.copy(
+                                thumbnails = if (thumbnail != null) current.thumbnails + (asset.id to thumbnail.asImageBitmap()) else current.thumbnails,
+                                waveforms = if (peaks != null) current.waveforms + (asset.id to peaks) else current.waveforms,
+                            )
+                        }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Cache building is best effort. A failure never closes the app.
             }
         }
     }
 
-    /** Picks a canvas with the same orientation as the first imported video or photo. */
+    /** Picks a canvas with the exact aspect ratio of the imported video or photo, short side 1080. */
     private fun fittedCanvas(asset: MediaAsset, current: Canvas): Canvas {
         val width = asset.orientedWidth
         val height = asset.orientedHeight
         if (width <= 0 || height <= 0) return current
-        val aspect = width.toFloat() / height.toFloat()
-        val (targetWidth, targetHeight) = when {
-            aspect > 1.15f -> 1920 to 1080
-            aspect < 0.87f -> 1080 to 1920
-            else -> 1080 to 1080
+        val shortSide = 1080
+        val longRatio = maxOf(width, height).toDouble() / minOf(width, height).toDouble()
+        val longSide = ((shortSide * longRatio).toInt() / 2 * 2)
+            .coerceIn(TimelineOps.MIN_CANVAS_SIDE, TimelineOps.MAX_CANVAS_SIDE)
+        return if (width >= height) current.copy(width = longSide, height = shortSide)
+        else current.copy(width = shortSide, height = longSide)
+    }
+
+    /** Fits the canvas to the selected photo/video clip, or to the first one on the timeline. */
+    fun applyCanvasFromMedia() {
+        val state = _editor.value ?: return
+        val project = state.project
+        val clip = state.selectedClip?.takeIf { it.kind == ClipKind.VIDEO || it.kind == ClipKind.IMAGE }
+            ?: project.tracks.flatMap { it.clips }.firstOrNull { it.kind == ClipKind.VIDEO || it.kind == ClipKind.IMAGE }
+        val asset = clip?.assetId?.let { project.findAsset(it) }
+        if (clip == null || asset == null) {
+            notify("Add a video or photo first. The canvas fits its shape.")
+            return
         }
-        return current.copy(width = targetWidth, height = targetHeight)
+        val fitted = fittedCanvas(asset, project.canvas)
+        if (fitted.width == project.canvas.width && fitted.height == project.canvas.height) {
+            notify("Canvas already matches ${clip.name} (${fitted.width} × ${fitted.height}).")
+            return
+        }
+        applyCanvasPreset(fitted.width, fitted.height)
     }
 
     /** Changes the canvas shape as one undoable edit. Clips keep their timing and content. */
@@ -1034,6 +1168,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     // Without the GPU path the top source frame stays visible in the Compose fallback.
                     if (shown == null) keepClipId = topClipId
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // A decode or GPU failure shows the placeholder instead of closing the app.
             } finally {
                 // Source frames are never drawn directly after this point, except the fallback frame.
                 frames.forEach { (clipId, bitmap) ->
@@ -1057,6 +1195,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun selectClip(clipId: String?) {
         update { state ->
             val clip = clipId?.let { state.project.findClip(it)?.second }
+            val textClip = clip?.takeIf { it.kind == ClipKind.TEXT }
+            val style = textClip?.textStyle
             state.copy(
                 selectedClipId = clipId,
                 speedInput = clip?.let { defaultSpeedText(it.speed) } ?: state.speedInput,
@@ -1074,6 +1214,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 lookSaturation = clip?.saturation ?: state.lookSaturation,
                 lookWarmth = clip?.warmth ?: state.lookWarmth,
                 lookError = null,
+                trimStartInput = clip?.let { formatSeconds(it.timelineStartMicros) } ?: state.trimStartInput,
+                trimEndInput = clip?.let { formatSeconds(it.timelineEndMicros) } ?: state.trimEndInput,
+                trimError = null,
+                textError = null,
+                textInput = textClip?.text ?: state.textInput,
+                textDurationInput = textClip?.let { formatSeconds(it.timelineDurationMicros) } ?: state.textDurationInput,
+                textFont = style?.font ?: state.textFont,
+                textBold = style?.bold ?: state.textBold,
+                textItalic = style?.italic ?: state.textItalic,
+                textScale = style?.scale ?: state.textScale,
+                textColorArgb = style?.colorArgb ?: state.textColorArgb,
+                textStrokeArgb = style?.strokeArgb ?: state.textStrokeArgb,
+                textStrokeWidth = style?.strokeWidth ?: state.textStrokeWidth,
+                textBgArgb = style?.bgArgb ?: state.textBgArgb,
+                textPosX = style?.posX ?: state.textPosX,
+                textPosY = style?.posY ?: state.textPosY,
+                textPresetName = if (textClip == null) state.textPresetName else state.textPresetName,
             )
         }
     }
@@ -1132,8 +1289,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         update { it.copy(selectedClipId = null) }
     }
 
-    fun moveClip(clipId: String, newStartMicros: Long) {
-        applyCommand(EditorCommand.MoveClip(clipId, newStartMicros.coerceAtLeast(0L)))
+    fun moveClip(clipId: String, newStartMicros: Long, snapToleranceMicros: Long = 0L) {
+        val project = _editor.value?.project ?: return
+        val clip = project.findClip(clipId)?.second ?: run { notify("Clip not found."); return }
+        val target = if (snapToleranceMicros > 0L) {
+            TimelineOps.snapMoveStart(project, clipId, clip.timelineDurationMicros, newStartMicros, snapToleranceMicros)
+        } else newStartMicros.coerceAtLeast(0L)
+        if (target == clip.timelineStartMicros) return
+        applyCommand(EditorCommand.MoveClip(clipId, target))
     }
 
     // ---------------------------------------------------------------- speed panel
@@ -1141,7 +1304,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun setPanel(panel: EditorPanel) {
         update { state ->
             if (state.panel == panel) state.copy(panel = EditorPanel.NONE)
-            else state.copy(panel = panel, speedError = null, stretchError = null, audioError = null, lookError = null, exportError = null)
+            else state.copy(
+                panel = panel,
+                speedError = null,
+                stretchError = null,
+                audioError = null,
+                lookError = null,
+                exportError = null,
+                textError = null,
+                trimError = null,
+                audioExportError = null,
+            )
         }
     }
 
@@ -1294,32 +1467,293 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---------------------------------------------------------------- text panel
 
-    fun updateTextInput(value: String) = update { it.copy(textInput = value) }
-    fun updateTextDurationInput(value: String) = update { it.copy(textDurationInput = value) }
+    fun updateTextInput(value: String) = update { it.copy(textInput = value, textError = null) }
+    fun updateTextDurationInput(value: String) = update { it.copy(textDurationInput = value, textError = null) }
+    fun setTextFont(font: TextFont) = update { it.copy(textFont = font, textPresetName = null, textError = null) }
+    fun toggleTextBold() = update { it.copy(textBold = !it.textBold, textPresetName = null, textError = null) }
+    fun toggleTextItalic() = update { it.copy(textItalic = !it.textItalic, textPresetName = null, textError = null) }
+    fun setTextScale(value: Float) = update {
+        it.copy(
+            textScale = value.coerceIn(TextStyleSpec.MIN_SCALE, TextStyleSpec.MAX_SCALE),
+            textPresetName = null,
+            textError = null,
+        )
+    }
+    fun setTextColor(argb: Long) = update { it.copy(textColorArgb = argb, textPresetName = null, textError = null) }
+    fun setTextPosY(fraction: Float) = update { it.copy(textPosY = fraction.coerceIn(0f, 1f), textPresetName = null, textError = null) }
 
+    /** Loads a built-in style preset into the Text panel inputs. */
+    fun applyTextPreset(name: String) {
+        val preset = TextStylePresets.named(name) ?: return
+        update {
+            it.copy(
+                textPresetName = preset.name,
+                textFont = preset.spec.font,
+                textBold = preset.spec.bold,
+                textItalic = preset.spec.italic,
+                textScale = preset.spec.scale,
+                textColorArgb = preset.spec.colorArgb,
+                textStrokeArgb = preset.spec.strokeArgb,
+                textStrokeWidth = preset.spec.strokeWidth,
+                textBgArgb = preset.spec.bgArgb,
+                textPosX = preset.spec.posX,
+                textPosY = preset.spec.posY,
+                textError = null,
+            )
+        }
+    }
+
+    /** Parses a positive text duration in seconds; null when the text is not a positive number. */
+    private fun textDurationMicros(input: String): Long? {
+        val seconds = input.trim().toBigDecimalOrNull() ?: return null
+        if (seconds.signum() <= 0) return null
+        if (seconds > MAX_FADE_SECONDS) return null
+        return seconds.multiply(BigDecimal.valueOf(1_000_000L)).setScale(0, RoundingMode.HALF_UP).toLong().coerceAtLeast(500_000L)
+    }
+
+    /** Adds a new text clip at the playhead with the current style inputs. */
     fun addTextAtPlayhead() {
         val state = _editor.value ?: return
         val text = state.textInput.trim()
         if (text.isEmpty()) {
+            update { it.copy(textError = "Type some text first.") }
             notify("Type some text first.")
             return
         }
-        val seconds = state.textDurationInput.trim().toBigDecimalOrNull()
-        if (seconds == null || seconds.signum() <= 0) {
-            notify("Text duration must be a positive number of seconds.")
+        val micros = textDurationMicros(state.textDurationInput) ?: run {
+            update { it.copy(textError = "Duration must be a positive number of seconds, for example 3.") }
             return
         }
-        val micros = seconds.multiply(BigDecimal.valueOf(1_000_000L)).setScale(0, RoundingMode.HALF_UP).toLong().coerceAtLeast(500_000L)
-        val result = TimelineOps.addTextClip(state.project, state.playheadMicros, text, micros)
+        val result = TimelineOps.addTextClip(state.project, state.playheadMicros, text, micros, state.textStyle)
         when (result) {
-            is OpResult.Error -> notify(result.message)
+            is OpResult.Error -> update { it.copy(textError = result.message) }
             is OpResult.Ok -> {
                 history?.commit("Add text", result.project)
-                val newClip = result.project.tracks.flatMap { it.clips }.lastOrNull { it.text == text }
+                val newClip = result.project.tracks.flatMap { it.clips }.lastOrNull { it.text == text && it.kind == ClipKind.TEXT }
                 onProjectChanged("Add text", result.project, selectClipId = newClip?.id)
-                update { it.copy(textInput = "") }
+                update { it.copy(textInput = "", textError = null) }
             }
         }
+    }
+
+    /** Applies the Text panel text, style and duration to the selected text clip as one edit. */
+    fun applyTextToSelected() {
+        val state = _editor.value ?: return
+        val clip = state.selectedClip ?: run {
+            notify("Select a text clip on the timeline first.")
+            return
+        }
+        if (clip.kind != ClipKind.TEXT) {
+            update { it.copy(textError = "Select a text clip on the timeline to change its style.") }
+            return
+        }
+        val text = state.textInput.trim().ifEmpty { clip.text.orEmpty() }
+        val micros = textDurationMicros(state.textDurationInput)
+        val result = EditorCommand.SetTextStyle(clip.id, state.textStyle, text = text, durationMicros = micros).apply(state.project)
+        when (result) {
+            is OpResult.Error -> update { it.copy(textError = result.message) }
+            is OpResult.Ok -> {
+                history?.commit("Text style", result.project)
+                onProjectChanged("Text updated", result.project, selectClipId = clip.id)
+                update { it.copy(textError = null) }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- clip panel (trim, mute, extract audio) and markers
+
+    fun updateTrimStartInput(value: String) = update { it.copy(trimStartInput = value, trimError = null) }
+    fun updateTrimEndInput(value: String) = update { it.copy(trimEndInput = value, trimError = null) }
+
+    private fun parseSecondsToMicros(input: String): Long? {
+        val seconds = input.trim().toBigDecimalOrNull() ?: return null
+        if (seconds.abs() > MAX_FADE_SECONDS) return null
+        return seconds.multiply(BigDecimal.valueOf(1_000_000L)).setScale(0, RoundingMode.HALF_UP).toLong()
+    }
+
+    /** Trims the selected clip to the start/end times typed in the Clip panel. */
+    fun applyTrim() {
+        val state = _editor.value ?: return
+        val clip = state.selectedClip ?: run {
+            notify("Select a clip first.")
+            return
+        }
+        val start = parseSecondsToMicros(state.trimStartInput)
+        val end = parseSecondsToMicros(state.trimEndInput)
+        if (start == null || end == null) {
+            update { it.copy(trimError = "Enter start and end times in seconds, for example 1.5.") }
+            return
+        }
+        if (start < 0L) {
+            update { it.copy(trimError = "Start time cannot be negative.") }
+            return
+        }
+        if (end <= start) {
+            update { it.copy(trimError = "End time must be after the start time.") }
+            return
+        }
+        when (val result = EditorCommand.TrimClip(clip.id, start, end - start).apply(state.project)) {
+            is OpResult.Error -> update { it.copy(trimError = result.message) }
+            is OpResult.Ok -> {
+                val trimmed = result.project.findClip(clip.id)?.second ?: clip
+                history?.commit("Trim clip", result.project)
+                onProjectChanged("Trimmed ${trimmed.name} to ${formatSeconds(trimmed.timelineDurationMicros)} s", result.project, selectClipId = clip.id)
+                selectClip(clip.id)
+                update { it.copy(trimError = null) }
+            }
+        }
+    }
+
+    /** Mutes or unmutes the sound of the selected audio or video clip. */
+    fun toggleSelectedMute() {
+        val state = _editor.value ?: return
+        val clip = state.selectedClip ?: run {
+            notify("Select a clip first.")
+            return
+        }
+        if (clip.kind != ClipKind.AUDIO && clip.kind != ClipKind.VIDEO) {
+            notify("Only audio and video clips have sound.")
+            return
+        }
+        applyCommand(EditorCommand.SetClipMuted(clip.id, !clip.muted))
+    }
+
+    /** Moves the sound of the selected video clip onto its own synced audio clip. */
+    fun extractAudioFromSelected() {
+        val state = _editor.value ?: return
+        val clip = state.selectedClip ?: run {
+            notify("Select a video clip first.")
+            return
+        }
+        val before = state.project.tracks.flatMap { it.clips }.map { it.id }.toSet()
+        when (val result = EditorCommand.ExtractAudio(clip.id).apply(state.project)) {
+            is OpResult.Error -> notify(result.message)
+            is OpResult.Ok -> {
+                history?.commit("Extract audio", result.project)
+                val newAudio = result.project.tracks.flatMap { it.clips }
+                    .firstOrNull { it.id !in before && it.kind == ClipKind.AUDIO }
+                onProjectChanged(
+                    "Audio extracted to the Audio track. Edit it with Volume or Speed.",
+                    result.project,
+                    selectClipId = newAudio?.id,
+                )
+                if (newAudio != null) selectClip(newAudio.id)
+            }
+        }
+    }
+
+    fun addMarkerAtPlayhead() {
+        val state = _editor.value ?: return
+        applyCommand(EditorCommand.AddMarker(state.playheadMicros))
+    }
+
+    fun clearMarkers() {
+        val state = _editor.value ?: return
+        if (state.project.markers.isEmpty()) {
+            notify("No markers to clear.")
+            return
+        }
+        applyCommand(EditorCommand.ClearMarkers)
+    }
+
+    // ---------------------------------------------------------------- audio-only export (M4A)
+
+    fun setAudioExportClipOnly(clipOnly: Boolean) = update { it.copy(audioExportClipOnly = clipOnly, audioExportError = null) }
+
+    /**
+     * Saves the sound of the whole timeline, or of the selected clip, as an M4A file with no
+     * video track. The file uses the same mix as the MP4 export and is much smaller.
+     */
+    fun startAudioExport() {
+        val state = _editor.value ?: return
+        if (state.audioExporting) return
+        val sourceProject = state.project
+        val project: Project
+        val baseName: String
+        if (state.audioExportClipOnly) {
+            val clip = state.selectedClip ?: run {
+                update { it.copy(audioExportError = "Select an audio or video clip first, or pick Whole timeline.") }
+                return
+            }
+            val asset = clip.assetId?.let { sourceProject.findAsset(it) }
+            if ((clip.kind != ClipKind.AUDIO && clip.kind != ClipKind.VIDEO) || asset == null || !asset.hasAudio) {
+                update { it.copy(audioExportError = "The selected clip has no sound. Select an audio clip or a video clip with sound.") }
+                return
+            }
+            if (clip.muted) {
+                update { it.copy(audioExportError = "${clip.name} is muted. Unmute it first.") }
+                return
+            }
+            val track = sourceProject.findClip(clip.id)?.first
+            if (track == null) {
+                update { it.copy(audioExportError = "Clip not found.") }
+                return
+            }
+            val shifted = clip.copy(timelineStartMicros = 0L)
+            project = sourceProject.copy(tracks = listOf(track.copy(clips = listOf(shifted))), markers = emptyList())
+            baseName = clip.name
+        } else {
+            project = sourceProject
+            baseName = sourceProject.name
+        }
+        if (project.durationMicros <= 0L) {
+            update { it.copy(audioExportError = "The timeline is empty. Add a video or audio clip first.") }
+            return
+        }
+        if (AudioPlanner.mixClips(project).isEmpty()) {
+            update { it.copy(audioExportError = "There is no sound to save. Add an audio clip, or unmute a video clip.") }
+            return
+        }
+        val bitrate = state.exportSettings.audioBitrateBps
+        val app = getApplication<Application>()
+        val workDir = File(app.cacheDir, "exports")
+        val exportProject = project.copy(name = baseName)
+        stopPlayback()
+        update {
+            it.copy(
+                audioExporting = true,
+                audioExportProgress = 0f,
+                audioExportStatus = "Preparing audio…",
+                audioExportResult = null,
+                audioExportError = null,
+            )
+        }
+        audioExportJob?.cancel()
+        audioExportJob = viewModelScope.launch {
+            try {
+                val exporter = AudioExporter(app, repository, workDir)
+                val result = withContext(Dispatchers.IO) {
+                    exporter.export(exportProject, bitrate) { progress ->
+                        update { it.copy(audioExportProgress = progress.fraction, audioExportStatus = progress.stage) }
+                    }
+                }
+                update {
+                    it.copy(
+                        audioExporting = false,
+                        audioExportProgress = 1f,
+                        audioExportStatus = null,
+                        audioExportResult = "Saved ${result.output.displayName} to ${result.output.location} (${ExportPlanner.formatMegabytes(result.output.sizeBytes)}). Audio only, no video.",
+                    )
+                }
+                notify("Saved ${result.output.displayName}")
+            } catch (e: CancellationException) {
+                update { it.copy(audioExporting = false, audioExportProgress = 0f, audioExportStatus = null, message = "Audio export cancelled.") }
+                throw e
+            } catch (e: Throwable) {
+                update {
+                    it.copy(
+                        audioExporting = false,
+                        audioExportProgress = 0f,
+                        audioExportStatus = null,
+                        audioExportError = e.message ?: "Audio export failed.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelAudioExport() {
+        audioExportJob?.cancel()
     }
 
     // ---------------------------------------------------------------- export panel
@@ -1456,6 +1890,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         audioJob?.cancel()
         previewJob?.cancel()
         exportJob?.cancel()
+        audioExportJob?.cancel()
         aiToolJob?.cancel()
         mediaCacheJob?.cancel()
         previewAudioPlayer.shutdown()

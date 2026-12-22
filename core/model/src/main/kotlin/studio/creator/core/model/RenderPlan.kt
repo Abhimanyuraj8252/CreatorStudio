@@ -14,6 +14,8 @@ data class FrameLayer(
     val sourceMicros: Long,
     /** Colour grade for this layer. Identity for text, colour and audio layers. */
     val look: ResolvedLook = ResolvedLook.IDENTITY,
+    /** Style of a text layer. */
+    val textStyle: TextStyleSpec = TextStyleSpec.DEFAULT,
 )
 
 /** Render graph entry point shared by GPU preview and export encoding. */
@@ -31,6 +33,7 @@ object FramePlanner {
                 alpha = clip.animatedValue("opacity", timelineMicros, clip.opacity).coerceIn(0f, 1f),
                 sourceMicros = TimeMaps.sourceAt(clip, timelineMicros - clip.timelineStartMicros),
                 look = clip.resolvedLook,
+                textStyle = clip.textStyle,
             )
         }
 }
@@ -63,7 +66,8 @@ data class AudioMixClip(val clip: Clip, val asset: MediaAsset)
 object AudioPlanner {
     /**
      * Clips that contribute audio, in a stable order: audio clips plus video clips whose asset
-     * has an audio track. Muted tracks are skipped. When any track is soloed, only solo tracks play.
+     * has an audio track. Muted tracks and muted clips are skipped. When any track is soloed,
+     * only solo tracks play.
      */
     fun mixClips(project: Project): List<AudioMixClip> {
         val anySolo = project.tracks.any { it.solo }
@@ -71,7 +75,7 @@ object AudioPlanner {
             .filter { !it.muted && (!anySolo || it.solo) }
             .flatMap { track ->
                 track.clips.asSequence()
-                    .filter { it.enabled && it.assetId != null }
+                    .filter { it.enabled && !it.muted && it.assetId != null }
                     .mapNotNull { clip -> project.findAsset(clip.assetId!!)?.takeIf { it.hasAudio }?.let { AudioMixClip(clip, it) } }
                     .toList()
             }

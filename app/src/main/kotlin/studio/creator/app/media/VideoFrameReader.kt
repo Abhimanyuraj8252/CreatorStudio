@@ -20,7 +20,16 @@ class VideoFrameReader : Closeable {
             val option = if (exact) MediaMetadataRetriever.OPTION_CLOSEST else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
             val bitmap = retriever?.getFrameAtTime(atMicros.coerceAtLeast(0L), option) ?: return null
             return FrameExtractor.scaleDown(bitmap, maxSizePx)
+        } catch (_: OutOfMemoryError) {
+            // A very large frame (for example 8K) can run out of memory. Drop the reader and
+            // show the placeholder instead of closing the app.
+            System.gc()
+            close()
+            return null
         } catch (_: Exception) {
+            close()
+            return null
+        } catch (_: LinkageError) {
             close()
             return null
         }
