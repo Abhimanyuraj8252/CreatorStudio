@@ -76,6 +76,7 @@ fun HomeScreen(
     onOpen: (String) -> Unit,
     onShowProjects: () -> Unit,
     onSettings: () -> Unit,
+    onAiScript: () -> Unit,
     onDelete: (String) -> Unit,
 ) {
     var showFormats by remember { mutableStateOf(false) }
@@ -138,8 +139,13 @@ fun HomeScreen(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                ToolTile(
+                    title = "AI script",
+                    subtitle = "Script from a topic",
+                    swatch = Color(0xFF3D7BFF),
+                    onClick = onAiScript,
+                )
                 PlannedTile("Templates", "Ready-made layouts")
-                PlannedTile("AI studio", "Script, captions, edits")
                 PlannedTile("Auto edit", "Beat-synced cuts")
             }
             Spacer(Modifier.height(22.dp))
@@ -169,7 +175,7 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                "Build 0.7.0: project storage, timeline editing, exact speed and time mapping, keyframes, media import, GPU preview with audio, volume and fades, colour looks, MP4 export, and an AI provider setup screen (saved keys per provider, live model list with search, model per AI tool, automatic next-key retry). Projects stay on this device.",
+                "Build 0.8.0: project storage, timeline editing, exact speed and time mapping, keyframes, media import, GPU preview with audio, volume and fades, colour looks, MP4 export, AI provider setup (saved keys per provider, live model list with search, model per tool, automatic next-key retry), and the AI script tool that writes a script from a topic with your chosen provider and model. Projects stay on this device.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import studio.creator.app.ai.AiChatResult
 import studio.creator.app.ai.AiClient
 import studio.creator.app.ai.AiFetchResult
 import studio.creator.app.ai.AiSettingsStore
@@ -59,7 +60,9 @@ import studio.creator.core.model.TrackKind
 import studio.creator.core.model.UndoStack
 import studio.creator.core.model.ai.AiConfigOps
 import studio.creator.core.model.ai.AiFeature
+import studio.creator.core.model.ai.AiPrompts
 import studio.creator.core.model.ai.AiProviderConfig
+import studio.creator.core.model.ai.AiProviderPick
 import studio.creator.core.model.ai.AiSettings
 import studio.creator.core.model.parseRate
 import studio.creator.core.project.ProjectRepository
@@ -119,6 +122,16 @@ data class EditorUiState(
     val durationMicros: Long get() = project.durationMicros
 }
 
+/** State of the AI script tool on its own screen. */
+data class AiScriptState(
+    val topic: String = "",
+    val durationInput: String = "30",
+    val busy: Boolean = false,
+    val result: String? = null,
+    val status: String? = null,
+    val error: String? = null,
+)
+
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = ProjectRepository(File(application.filesDir, "studio"))
@@ -143,6 +156,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val aiBusyIds: StateFlow<Set<String>> = _aiBusyIds.asStateFlow()
     private val _aiMessage = MutableStateFlow<String?>(null)
     val aiMessage: StateFlow<String?> = _aiMessage.asStateFlow()
+    private val _aiScript = MutableStateFlow(AiScriptState())
+    val aiScript: StateFlow<AiScriptState> = _aiScript.asStateFlow()
 
     private val _editor = MutableStateFlow<EditorUiState?>(null)
     val editor: StateFlow<EditorUiState?> = _editor.asStateFlow()
@@ -153,6 +168,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var audioJob: Job? = null
     private var previewJob: Job? = null
     private var exportJob: Job? = null
+    private var scriptJob: Job? = null
 
     init {
         refreshProjects()
@@ -352,6 +368,78 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             _aiBusyIds.update { it - providerId }
+        }
+    }
+
+    // ---------------------------------------------------------------- AI script tool
+
+    fun updateAiScriptTopic(value: String) = _aiScript.update { it.copy(topic = value, error = null) }
+    fun updateAiScriptDuration(value: String) = _aiScript.update { it.copy(durationInput = value.filter { ch -> ch.isDigit() }, error = null) }
+
+    fun clearAiScript() = _aiScript.update { it.copy(result = null, status = null, error = null) }
+
+    /**
+     * Writes a video script with the provider and model picked for the SCRIPT feature.
+     * The chat call uses the same next-key failover as the model list.
+     */
+    fun generateAiScript() {
+        val state = _aiScript.value
+        if (state.busy) return
+        val topic = state.topic.trim()
+        if (topic.isEmpty()) {
+            _aiScript.update { it.copy(error = "Enter a topic for the script.") }
+            return
+        }
+        val seconds = state.durationInput.trim().toIntOrNull()
+        if (seconds == null || seconds !in 5..600) {
+            _aiScript.update { it.copy(error = "Duration must be between 5 and 600 seconds.") }
+            return
+        }
+        val pick = AiProviderPick.pick(_aiSettings.value, AiFeature.SCRIPT)
+        if (pick == null) {
+            _aiScript.update { it.copy(error = "No AI provider is ready. Add a provider with a model in Settings → AI providers.") }
+            return
+        }
+        val prompt = AiPrompts.script(topic, seconds)
+        _aiScript.update {
+            it.copy(
+                busy = true,
+                result = null,
+                error = null,
+                status = "Writing with ${pick.provider.name} · ${pick.model}…",
+            )
+        }
+        scriptJob?.cancel()
+        scriptJob = viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                AiClient.chat(pick.provider, pick.model, prompt.system, prompt.user)
+            }
+            when (outcome) {
+                is AiChatResult.Success -> {
+                    val tried = if (outcome.attempts.size > 1) {
+                        " Key ${outcome.usedKeyIndex + 1} worked. Tried: " + outcome.attempts.joinToString("; ") + "."
+                    } else ""
+                    _aiScript.update {
+                        it.copy(
+                            busy = false,
+                            result = outcome.text,
+                            error = null,
+                            status = "Done with ${pick.provider.name} · ${pick.model}.$tried",
+                        )
+                    }
+                }
+                is AiChatResult.Failure -> {
+                    val tried = if (outcome.attempts.size > 1) " Tried: " + outcome.attempts.joinToString("; ") + "." else ""
+                    _aiScript.update {
+                        it.copy(
+                            busy = false,
+                            result = null,
+                            status = null,
+                            error = "${pick.provider.name}: ${outcome.message}$tried",
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -1089,6 +1177,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         audioJob?.cancel()
         previewJob?.cancel()
         exportJob?.cancel()
+        scriptJob?.cancel()
         previewAudioPlayer.shutdown()
         previewPcm.clear()
         frameLoader.shutdown()

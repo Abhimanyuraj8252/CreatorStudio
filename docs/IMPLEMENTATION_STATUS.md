@@ -1,6 +1,6 @@
 # Implementation status
 
-Build 0.7.0 (foundation + media import + GPU preview, preview audio with volume and fades, colour looks for photos and videos, MP4 export encoder, a home screen with canvas picker, tools and Settings, and AI provider setup with live model list, search and next-key retry). Status values follow the specification:
+Build 0.8.0 (foundation + media import + GPU preview, preview audio with volume and fades, colour looks for photos and videos, MP4 export encoder, a home screen with canvas picker, tools and Settings, AI provider setup with live model list, search and next-key retry, and the AI script tool that calls the chosen provider and model). Status values follow the specification:
 Not started / In progress / Implemented-untested / Verified / Hardware or provider gated / Blocked with evidence.
 
 "Verified" means a test ran in this environment and passed. Nothing is marked Verified without a
@@ -20,7 +20,7 @@ environment, so they are "Implemented-untested".
 | Project persistence, atomic save, backup, autosave, trash | P06, P07 (partial) | Verified (core tests) | `core:project` tests pass. Asset directories follow duplicate, trash, restore and purge. Backup files do not bundle media yet. UI wiring compiled, not device-tested. |
 | Project workspace UI (list, search, rename, duplicate, trash, restore) | home/projects | Implemented-untested | Composed and built into debug APK. 0.6.0 home screen adds a New project canvas picker (5 formats), Photo editor / Audio studio / Motion graphics tools, Delete on recent projects, and a Settings screen (storage notes, counts, Empty trash). Templates, AI studio and Auto edit appear only as disabled "Soon" tiles. Not viewed on a device. |
 | AI provider settings (multi-provider, keys, model list, search, model per tool) | Settings → AI providers | Implemented-untested | 0.7.0: 15 presets in 9 categories, several keys per provider, live model list via `AiClient.fetchModels` (HttpURLConnection), search, model per tool (Default / Script / Captions / Auto edit), next-key retry on 401/403/408/429/5xx. Keys in app-private `studio/ai/providers.json` (not encrypted). JVM tests cover protocol parsing and config edits only; real HTTP call and UI not device-tested. |
-| AI tools that use the providers (script, captions, auto edit, image) | I | Not started | Provider layer and per-tool model choice exist; no chat/completion call or AI tool UI yet. Home shows AI studio and Auto edit as disabled "Soon" tiles. |
+| AI tools that use the providers (script, captions, auto edit, image) | I | In progress | 0.8.0: AI script screen (home tile "AI script") sends one chat request through `AiClient.chat` with the provider and model picked for the Script feature, reuses next-key failover, shows the reply, Copy button and keys tried. `AiChat` URL, bodies, reply parsing, `AiProviderPick` and `AiPrompts.script` covered by 9 JVM tests. Real HTTP call and UI not device-tested. Captions, auto edit, image tools not started; Home still shows Templates and Auto edit as disabled "Soon" tiles. |
 | Starter formats, color clip, text clip, add track | P01 (partial), T01 (partial), X01 (partial) | Implemented-untested | Text style is a single bold style; no font picker yet. Clip audio panel (0.4.0) sets gain and linear fades; the mixer path and panel are compiled only. |
 | Timeline: scrub, select, drag move, zoom, add clip, split | T02 (partial), T04, T05 (partial) | In progress | Split, move, delete, duplicate verified in core tests; drag/scrub gestures compiled only. Trim, ripple, roll, slip, slide, snap, markers not started. |
 | Undo/redo | T15 (partial) | Verified (core tests) | Deterministic revision stack, 100 entries. History list UI not started. |
@@ -52,7 +52,7 @@ environment, so they are "Implemented-untested".
 
 ## Next milestones (in order)
 
-1. Device run of media import, GPU preview and MP4 export; fix what the device shows. Add
+1. Device run of media import, GPU preview, MP4 export and the AI tools (model list, AI script); fix what the device shows. Add
    instrumented golden-frame tests for the compositor and an encoder round-trip test.
 2. Audio engine: preview playback (0.3.1), clip gain and fades (0.4.0) are done; next are pan,
    EQ, WSOLA time stretch, pitch shift and A/V sync measurement on a device.

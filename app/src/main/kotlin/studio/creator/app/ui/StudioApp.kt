@@ -20,6 +20,7 @@ fun StudioApp(viewModel: StudioViewModel = viewModel()) {
     val trash by viewModel.trash.collectAsStateWithLifecycle()
     var showProjects by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showAiScript by rememberSaveable { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -30,11 +31,12 @@ fun StudioApp(viewModel: StudioViewModel = viewModel()) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    BackHandler(enabled = editor != null || showProjects || showSettings) {
+    BackHandler(enabled = editor != null || showProjects || showSettings || showAiScript) {
         when {
             editor != null -> viewModel.closeEditor()
             showProjects -> showProjects = false
-            else -> showSettings = false
+            showSettings -> showSettings = false
+            else -> showAiScript = false
         }
     }
 
@@ -54,12 +56,18 @@ fun StudioApp(viewModel: StudioViewModel = viewModel()) {
             viewModel = viewModel,
             onBack = { showSettings = false },
         )
+        showAiScript -> AiScriptScreen(
+            viewModel = viewModel,
+            onBack = { showAiScript = false },
+            onSettings = { showSettings = true },
+        )
         else -> HomeScreen(
             projects = projects,
             onCreate = { kind, name, canvas -> viewModel.createProject(kind, name, canvas) },
             onOpen = { id -> viewModel.openProject(id) },
             onShowProjects = { showProjects = true },
             onSettings = { showSettings = true },
+            onAiScript = { showAiScript = true },
             onDelete = { id -> viewModel.deleteProject(id) },
         )
     }

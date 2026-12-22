@@ -1,6 +1,6 @@
 # Test report
 
-Date: 22 December 2026 (build 0.7.0; also 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
+Date: 22 December 2026 (build 0.8.0; also 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
 Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 8.7.3, Kotlin 2.0.21.
 
 ## Commands run
@@ -14,16 +14,36 @@ Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| `:core:model:test` | PASS, 53 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (7 + 7 + 10 + 8 + 10 + 11) |
+| `:core:model:test` | PASS, 72 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (9 + 10 + 7 + 7 + 10 + 8 + 10 + 11) |
 | `:core:project:test` | PASS, 11 tests, 0 failed, 0 skipped | `core/project/build/test-results/test/*.xml` (7 + 4) |
-| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,470,293 bytes, SHA-256 `cdbd0bab78ecd0f391af5d9a21f196aee6682cb4ceedb1a8d0e46211a98d7dc7`, versionName 0.7.0, versionCode 8) |
+| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,503,061 bytes, SHA-256 `1fea029da38aa18e9c45cce15ebe69da7679ef4e5a2719fb8f59304b224479e2`, versionName 0.8.0, versionCode 9) |
 | Install and launch on device | NOT RUN | No device or emulator with hardware acceleration in this environment. |
 | UI interaction checks (Compose instrumentation) | NOT RUN | Requires device or emulator. |
 | GitHub Actions CI (unit tests + debug APK) | PASS | Run 50995716621 on commit `ed93296` (build 0.4.0); the 0.5.0 commit is checked by the same workflow on push. |
 
+## Changes in 0.8.0 checked by this run
+
+0.8.0 adds the first AI tool that calls a provider: the AI script screen (home tile "AI script").
+It shows the provider and model picked for the Script feature, takes a topic and a target length
+(5 to 600 seconds), sends one chat request through `AiClient.chat`, and shows the reply with a Copy
+button. The chat call reuses the same key loop and failover rule as the model list (401, 403, 408,
+429, 5xx move to the next key) and reports which keys were tried.
+
+Checked by 9 new JVM tests (`AiChatTest` in `:core:model`, 83 tests in total with 11 in
+`:core:project`): chat URL for OpenAI, Gemini and Anthropic styles (with `models/` prefix removed);
+request bodies for all three styles (model, system and user message, token limit); reply parsing for
+plain text, OpenAI content parts, Gemini parts and Anthropic content blocks; broken or odd JSON
+gives an empty string without throwing; provider pick prefers an explicit Script model, skips
+disabled, invalid or model-less providers, and accepts a keyless local provider; script prompt text
+includes topic, duration and word hint and clamps the duration.
+
+Not tested: `AiClient.chat` over the real network, failover against a live provider, the AI script
+screen, its Copy button and the provider status card. They compile into the debug APK only; no
+device run and no live provider call was made.
+
 ## Changes in 0.7.0 checked by this run
 
-74 JVM tests pass in total (64 before + 10 new `AiProvidersTest` in `:core:model`). New tests cover:
+74 JVM tests passed in that run (64 before + 10 new `AiProvidersTest` in `:core:model`). New tests cover:
 model list URL and auth headers for OpenAI, Gemini and Anthropic styles; parsing of sample model
 list replies; the next-key rule (401, 403, 408, 429, 5xx) and key order; preset catalog; provider
 validation (name, URL, https for remote, key required except local addresses); per-tool model
