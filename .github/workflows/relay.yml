@@ -9,25 +9,27 @@ jobs:
   relay:
     if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Fetch, verify and apply source archive
+      - name: Import source archive
+        shell: bash
         run: |
           set -euo pipefail
-          mkdir -p /tmp/cs_relay && cd /tmp/cs_relay
-          curl -fsSL "https://tmpfiles.org/wNAnknqpUAfz/src.tar.gz" -o page.html
-          LINK=$(grep -o 'https://tmpfiles.org/dl/[^"]*' page.html | head -1)
-          test -n "$LINK"
-          curl -fsSL "$LINK" -o src.tar.gz
-          echo "c5da090c5811ace60d30b204cbdc251f45f91379c1360d24c5917cf659141b03  src.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/cs_relay
+          page=$(curl -fsSL --retry 5 --retry-delay 5 "https://tmpfiles.org/wNAnknqpUAfz/src.tar.gz")
+          link=$(printf '%s' "$page" | grep -oE "https://tmpfiles.org/dl/[^\"' <>]+" | head -1)
+          test -n "$link"
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/cs_relay/src.tar.gz "$link"
+          echo "c5da090c5811ace60d30b204cbdc251f45f91379c1360d24c5917cf659141b03  /tmp/cs_relay/src.tar.gz" | sha256sum -c -
           rm -rf /tmp/cs_src && mkdir -p /tmp/cs_src
-          tar -xzf src.tar.gz -C /tmp/cs_src
-          cp -a /tmp/cs_src/. .
+          tar -xzf /tmp/cs_relay/src.tar.gz -C /tmp/cs_src
+          cp -a /tmp/cs_src/. "$GITHUB_WORKSPACE/"
           git rm -q .github/workflows/relay.yml
-          git config user.name "Freebuff"
-          git config user.email "noreply@freebuff.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -q -m "Apply responsive UI source (0.10.0)"
+          git commit -m "Apply responsive premium UI source (0.10.0)"
           git push origin HEAD:main
