@@ -1,6 +1,6 @@
 # Implementation status
 
-Build 0.5.0 (foundation + media import + GPU preview, preview audio with volume and fades, colour looks for photos and videos, and MP4 export encoder). Status values follow the specification:
+Build 0.6.0 (foundation + media import + GPU preview, preview audio with volume and fades, colour looks for photos and videos, MP4 export encoder, and a home screen with canvas picker, tools and Settings). Status values follow the specification:
 Not started / In progress / Implemented-untested / Verified / Hardware or provider gated / Blocked with evidence.
 
 "Verified" means a test ran in this environment and passed. Nothing is marked Verified without a
@@ -18,7 +18,8 @@ environment, so they are "Implemented-untested".
 | Area | Spec IDs | Status | Notes |
 | --- | --- | --- | --- |
 | Project persistence, atomic save, backup, autosave, trash | P06, P07 (partial) | Verified (core tests) | `core:project` tests pass. Asset directories follow duplicate, trash, restore and purge. Backup files do not bundle media yet. UI wiring compiled, not device-tested. |
-| Project workspace UI (list, search, rename, duplicate, trash, restore) | home/projects | Implemented-untested | Composed and built into debug APK. |
+| Project workspace UI (list, search, rename, duplicate, trash, restore) | home/projects | Implemented-untested | Composed and built into debug APK. 0.6.0 home screen adds a New project canvas picker (5 formats), Photo editor / Audio studio / Motion graphics tools, Delete on recent projects, and a Settings screen (storage notes, counts, Empty trash). Templates, AI studio and Auto edit appear only as disabled "Soon" tiles. Not viewed on a device. |
+| AI workspace, multi-provider settings, model search, failover | I | Not started | Planned: saved providers (Gemini, Groq, OpenAI, OpenRouter, custom OpenAI-compatible), on-device API keys, live model list with search, model per tool, automatic fallback between keys. Not built; Settings screen states this plainly. |
 | Starter formats, color clip, text clip, add track | P01 (partial), T01 (partial), X01 (partial) | Implemented-untested | Text style is a single bold style; no font picker yet. Clip audio panel (0.4.0) sets gain and linear fades; the mixer path and panel are compiled only. |
 | Timeline: scrub, select, drag move, zoom, add clip, split | T02 (partial), T04, T05 (partial) | In progress | Split, move, delete, duplicate verified in core tests; drag/scrub gestures compiled only. Trim, ripple, roll, slip, slide, snap, markers not started. |
 | Undo/redo | T15 (partial) | Verified (core tests) | Deterministic revision stack, 100 entries. History list UI not started. |

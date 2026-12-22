@@ -4,7 +4,7 @@
 No subscription. No watermark. No upload. No export limits. Every feature is built in the open under
 Apache-2.0.
 
-> **Build status: 0.5.0 (early preview, active development).**
+> **Build status: 0.6.0 (early preview, active development).**
 > The planning engine, project storage, media import pipeline, GPU preview, preview audio and MP4
 > export are written. The editor is **not feature-complete yet**. See
 > [What works today](#what-works-today) and [Roadmap](#roadmap). Android-only code paths are compiled
@@ -45,7 +45,7 @@ This repository implements the specification in `Android_Creator_Studio_Master_I
 
 | Item | Value |
 | --- | --- |
-| Current build | 0.5.0 (versionCode 6), debug APK only |
+| Current build | 0.6.0 (versionCode 7), debug APK only |
 | Package | `studio.creator.app` |
 | Platform | Android 8.0+ (API 26+), target/compile SDK 35 |
 | Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) |
@@ -150,10 +150,14 @@ into the APK but not yet run on a device.
 
 ### Editing UI (compiled; not viewed on a device)
 
-- Home screen with four starter formats; project list/search/trash; editor with preview, transport
-  controls (play/pause, frame step, timecode), multitrack timeline (ruler, scrubbing, drag to move,
-  tap to select, zoom, add track or color clip), undo/redo, and panels for Speed, Audio, Look, Text
-  and Export.
+- Home screen (0.6.0): "New project" card opens a canvas picker (5 sizes, including 4:5), quick
+  tools for Photo editor, Audio studio and Motion graphics, recent projects with a Delete action that
+  moves to trash, and a Settings button. Honest "Soon" tiles mark Templates, AI studio and Auto edit.
+- Settings screen (0.6.0): storage summary and location text, project/trash counts, Empty trash,
+  autosave and history notes, version and license, and a plain note that AI tools are planned.
+- Editor with preview, transport controls (play/pause, frame step, timecode), multitrack timeline
+  (ruler, scrubbing, drag to move, tap to select, zoom, add track or color clip), undo/redo, and
+  panels for Speed, Audio, Look, Text and Export.
 - New in 0.4.0: **Clip audio panel** for volume (−60 to +24 dB) and linear fade-in/fade-out. Changes
   are one undoable edit and apply to both preview and export. Splitting a clip keeps the fade-in on
   the left part and the fade-out on the right part.

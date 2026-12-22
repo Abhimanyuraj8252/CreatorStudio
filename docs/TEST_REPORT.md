@@ -1,6 +1,6 @@
 # Test report
 
-Date: 22 December 2026 (build 0.5.0; also 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
+Date: 22 December 2026 (build 0.6.0; also 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
 Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 8.7.3, Kotlin 2.0.21.
 
 ## Commands run
@@ -16,10 +16,21 @@ Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 
 | --- | --- | --- |
 | `:core:model:test` | PASS, 53 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (7 + 7 + 10 + 8 + 10 + 11) |
 | `:core:project:test` | PASS, 11 tests, 0 failed, 0 skipped | `core/project/build/test-results/test/*.xml` (7 + 4) |
-| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,371,906 bytes, SHA-256 `182c54a893d80f4b953c30d4e66799f5bb2c32429e1f38a199edce0a6583d188`, versionName 0.5.0, versionCode 6) |
+| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,404,674 bytes, SHA-256 `45c9e4837218e8d44a7f5f28d1dbf5fc5d4ef824cd6d0c6b7a12dd445f3b26a8`, versionName 0.6.0, versionCode 7) |
 | Install and launch on device | NOT RUN | No device or emulator with hardware acceleration in this environment. |
 | UI interaction checks (Compose instrumentation) | NOT RUN | Requires device or emulator. |
 | GitHub Actions CI (unit tests + debug APK) | PASS | Run 50995716621 on commit `ed93296` (build 0.4.0); the 0.5.0 commit is checked by the same workflow on push. |
+
+## Changes in 0.6.0 checked by this run
+
+0.6.0 changes UI only: a redesigned home screen (New project canvas picker with five formats, Photo
+editor / Audio studio / Motion graphics tools, "Soon" tiles for Templates, AI studio and Auto edit,
+Delete on each recent project, Settings button), a new Settings screen (storage and export location
+notes, counts, Empty trash with confirmation, editor notes, planned-AI note, version and license).
+
+Checked by compile and APK build only: no UI test and no device run. Deletion still calls the same
+`StudioViewModel.deleteProject` → `ProjectRepository` trash path that already existed. The home
+"Delete" action and Settings screen have not been viewed on a device.
 
 ## Changes in 0.5.0 checked by this run
 
