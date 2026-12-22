@@ -14,5 +14,6 @@ captures/
 *.jks
 .env
 *.log
+*.hprof
 dist/
 .DS_Store
