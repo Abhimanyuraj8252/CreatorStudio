@@ -1,6 +1,6 @@
 # Test report
 
-Date: 22 December 2026 (build 0.10.0; also 0.9.0, 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
+Date: 22 December 2026 (build 0.11.0; also 0.10.0, 0.9.0, 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
 Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 8.7.3, Kotlin 2.0.21.
 
 ## Commands run
@@ -14,12 +14,34 @@ Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| `:core:model:test` | PASS, 86 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (9 + 10 + 14 + 7 + 7 + 10 + 8 + 10 + 11) |
+| `:core:model:test` | PASS, 88 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (9 + 10 + 14 + 7 + 7 + 10 + 8 + 10 + 13) |
 | `:core:project:test` | PASS, 11 tests, 0 failed, 0 skipped | `core/project/build/test-results/test/*.xml` (7 + 4) |
-| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,601,369 bytes, SHA-256 `fb13c26f62bcf17f49d4338e55fcf5b5a5188a86574117f95527d4c6eb653ca2`, versionName 0.10.0, versionCode 11) |
+| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (10,032,505 bytes, SHA-256 `bfdfd729fa612f9b715f5e707e165d9eb4b83ec1e1cc82c2e52a9906c726647c`, versionName 0.11.0, versionCode 12) |
 | Install and launch on device | NOT RUN | No device or emulator with hardware acceleration in this environment. |
 | UI interaction checks (Compose instrumentation) | NOT RUN | Requires device or emulator. |
 | GitHub Actions CI (unit tests + debug APK) | PASS | Run 50995716621 on commit `ed93296` (build 0.4.0); the 0.5.0 commit is checked by the same workflow on push. |
+
+## Changes in 0.11.0 checked by this run
+
+0.11.0 fixes four flows reported from the phone screenshots.
+
+- New Project is media-first: pick videos or photos (or audio), then the project is created and the
+  canvas fits the first file. The aspect ratio is not asked before the picker. A new Ratio tool
+  (and the canvas label in the editor top bar) changes the canvas later with eight presets. The
+  change is one undoable `EditorCommand.SetCanvas`; clips keep their timing and the export plan
+  follows the new canvas. Two new JVM tests cover valid change, undo/redo, clip preservation and
+  rejection of odd, too large or bad-fps values.
+- Import runs in two phases: copy and probe, then add all clips in one state update. Thumbnails and
+  waveforms are built afterwards in a background job; the timeline no longer waits for them.
+- The Add AI provider dialog is a custom scrollable dialog that opens on an "All (15)" grid of every
+  built-in provider with category pills, a two-step form and gradient Save. The model dialog uses the
+  same shell. The Settings empty state lists the built-in providers.
+- Editor panels are restyled with the shared kit; the Text panel has a bigger input, duration pills,
+  a start-time readout and a full-width Add button.
+
+Checked by build only: `:core:model:test` (88 tests) and `:core:project:test` (11 tests) passed;
+`:app:assembleDebug` passes. Not tested: any screen on a device or emulator, the system photo picker
+flow, measured import speed, the dialog layout on small screens and the new aspect-ratio flow.
 
 ## Changes in 0.10.0 checked by this run
 

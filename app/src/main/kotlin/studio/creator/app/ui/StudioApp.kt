@@ -59,6 +59,9 @@ fun StudioApp(viewModel: StudioViewModel = viewModel()) {
         else -> HomeScreen(
             projects = projects,
             onCreate = { kind, name, canvas -> viewModel.createProject(kind, name, canvas) },
+            onCreateWithMedia = { kind, name, canvas, uris, fitCanvas ->
+                viewModel.createProjectWithMedia(kind, name, canvas, uris, fitCanvas)
+            },
             onOpen = { id -> viewModel.openProject(id) },
             onNavigate = { tab = it },
             onDelete = { id -> viewModel.deleteProject(id) },

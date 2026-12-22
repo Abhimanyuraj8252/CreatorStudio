@@ -400,6 +400,36 @@ object TimelineOps {
         }
     }
 
+    /**
+     * Changes the project canvas size (aspect ratio) without moving, cutting or deleting clips.
+     * Width and height must be even and inside the encoder range; [fps] is kept when null.
+     */
+    fun setCanvas(project: Project, width: Int, height: Int, fps: Rational? = null): OpResult {
+        if (width !in MIN_CANVAS_SIDE..MAX_CANVAS_SIDE || height !in MIN_CANVAS_SIDE..MAX_CANVAS_SIDE) {
+            return OpResult.Error("Canvas size must be between $MIN_CANVAS_SIDE and $MAX_CANVAS_SIDE pixels.")
+        }
+        if (width % 2 != 0 || height % 2 != 0) {
+            return OpResult.Error("Canvas width and height must be even numbers.")
+        }
+        val nextFps = fps ?: project.canvas.fps
+        if (nextFps.numerator <= 0 || nextFps.denominator <= 0) {
+            return OpResult.Error("Frame rate must be positive.")
+        }
+        val rate = nextFps.toDouble()
+        if (rate < 1.0 || rate > 240.0) {
+            return OpResult.Error("Frame rate must be between 1 and 240 fps.")
+        }
+        return OpResult.Ok(
+            project.copy(
+                canvas = project.canvas.copy(width = width, height = height, fps = nextFps),
+                modifiedAtEpochMs = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    const val MIN_CANVAS_SIDE = 16
+    const val MAX_CANVAS_SIDE = 8192
+
     fun setKeyframe(project: Project, clipId: String, property: String, keyframe: Keyframe): OpResult =
         mapClip(project, clipId) { clip ->
             val track = (clip.keyframes[property] ?: KeyframeTrack()).withKeyframe(keyframe)

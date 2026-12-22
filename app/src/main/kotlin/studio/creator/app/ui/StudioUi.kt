@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import studio.creator.core.model.Micros
 import studio.creator.core.model.ProjectKind
 import studio.creator.core.model.formatClock
@@ -254,6 +259,74 @@ fun StudioCard(
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape)
     if (onClick != null) base = base.clickable(onClick = onClick)
     Column(base.padding(contentPadding), content = content)
+}
+
+/**
+ * Shared dialog shell: full-width on phones, capped on tablets, with one vertical scroll.
+ * It stays inside the window on small screens so the buttons are always reachable.
+ */
+@Composable
+fun StudioDialog(
+    onDismiss: () -> Unit,
+    maxWidth: Dp = 620.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 18.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val available = maxHeight
+            Surface(
+                Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = maxWidth)
+                    .heightIn(max = available)
+                    .clip(RoundedCornerShape(28.dp)),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 4.dp,
+                shadowElevation = 16.dp,
+            ) {
+                Column(
+                    Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(20.dp),
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+/** Title row used at the top of every [StudioDialog]. */
+@Composable
+fun StudioDialogHeader(
+    title: String,
+    glyph: String,
+    accent: Color,
+    onDismiss: () -> Unit,
+    subtitle: String? = null,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconBadge(glyph, accent, size = 38.dp, glyphSize = 16)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        GlyphButton("✕", onClick = onDismiss)
+    }
 }
 
 /** Centers page content on tablets so lines and forms never stretch edge to edge. */

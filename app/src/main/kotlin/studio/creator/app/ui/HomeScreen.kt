@@ -1,5 +1,9 @@
 package studio.creator.app.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,16 +18,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,40 +35,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import studio.creator.core.model.Canvas
+import studio.creator.core.model.Micros
 import studio.creator.core.model.ProjectKind
 import studio.creator.core.model.Rational
 import studio.creator.core.model.formatClock
-import studio.creator.core.model.Micros
 import studio.creator.core.project.ProjectSummary
 import java.text.DateFormat
 import java.util.Date
-
-data class StarterOption(
-    val title: String,
-    val subtitle: String,
-    val kind: ProjectKind,
-    val canvas: Canvas,
-    val swatch: Color,
-)
-
-val starterOptions = listOf(
-    StarterOption("Vertical video", "9:16 · Reels & Shorts", ProjectKind.VIDEO, Canvas(1080, 1920, Rational(30, 1)), Color(0xFF3D7BFF)),
-    StarterOption("Widescreen video", "16:9 · YouTube", ProjectKind.VIDEO, Canvas(1920, 1080, Rational(30, 1)), Color(0xFF19B5A5)),
-    StarterOption("Square post", "1:1 · Feed post", ProjectKind.VIDEO, Canvas(1080, 1080, Rational(30, 1)), Color(0xFFF5A623)),
-    StarterOption("Portrait post", "4:5 · Social feed", ProjectKind.VIDEO, Canvas(1080, 1350, Rational(30, 1)), Color(0xFFF0648A)),
-    StarterOption("Motion graphics", "1:1 · 60 fps", ProjectKind.MOTION, Canvas(1080, 1080, Rational(60, 1)), Color(0xFF8B6CF6)),
-)
 
 fun formatModified(epochMs: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(epochMs))
@@ -85,12 +66,39 @@ private data class QuickTool(
 fun HomeScreen(
     projects: List<ProjectSummary>,
     onCreate: (ProjectKind, String, Canvas) -> Unit,
+    onCreateWithMedia: (ProjectKind, String?, Canvas?, List<Uri>, Boolean) -> Unit,
     onOpen: (String) -> Unit,
     onNavigate: (MainTab) -> Unit,
     onDelete: (String) -> Unit,
 ) {
-    var showFormats by remember { mutableStateOf(false) }
+    var showCreate by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ProjectSummary?>(null) }
+
+    // The picker result creates a project right away; no aspect ratio question comes first.
+    var pendingKind by remember { mutableStateOf(ProjectKind.VIDEO) }
+    var pendingCanvas by remember { mutableStateOf<Canvas?>(null) }
+    var pendingFit by remember { mutableStateOf(true) }
+
+    val visualPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        if (uris.isNotEmpty()) onCreateWithMedia(pendingKind, null, pendingCanvas, uris, pendingFit)
+    }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) onCreateWithMedia(pendingKind, null, pendingCanvas, uris, false)
+    }
+
+    fun pickVisual(kind: ProjectKind, canvas: Canvas?, fitCanvas: Boolean) {
+        pendingKind = kind
+        pendingCanvas = canvas
+        pendingFit = fitCanvas
+        visualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+    }
+
+    fun pickAudio() {
+        pendingKind = ProjectKind.AUDIO
+        pendingCanvas = Canvas(1080, 1080, Rational(30, 1))
+        pendingFit = false
+        audioPicker.launch(arrayOf("audio/*"))
+    }
 
     Scaffold(
         topBar = {
@@ -118,7 +126,7 @@ fun HomeScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                NewProjectHero(onClick = { showFormats = true })
+                NewProjectHero(onClick = { showCreate = true })
                 Spacer(Modifier.height(22.dp))
 
                 SectionHeader("Quick tools", subtitle = "Pick a tool. It opens in the editor.")
@@ -128,20 +136,17 @@ fun HomeScreen(
                         onNavigate(MainTab.AI)
                     },
                     QuickTool("Photo editor", "Photos & posters", "▣", StudioAccents.Teal) {
-                        val index = projects.count { it.kind == ProjectKind.PHOTO } + 1
-                        onCreate(ProjectKind.PHOTO, "Photo edit $index", Canvas(1080, 1080, Rational(30, 1)))
+                        pickVisual(ProjectKind.PHOTO, null, true)
                     },
                     QuickTool("Audio studio", "Voice & music", "♪", StudioAccents.Cyan) {
-                        val index = projects.count { it.kind == ProjectKind.AUDIO } + 1
-                        onCreate(ProjectKind.AUDIO, "Audio project $index", Canvas(1080, 1080, Rational(30, 1)))
+                        pickAudio()
                     },
                     QuickTool("Motion graphics", "Animated scenes · 60 fps", "◈", StudioAccents.Amber) {
                         val index = projects.count { it.kind == ProjectKind.MOTION } + 1
                         onCreate(ProjectKind.MOTION, "Motion graphics $index", Canvas(1080, 1080, Rational(60, 1)))
                     },
                     QuickTool("Widescreen video", "16:9 · YouTube", "▶", StudioAccents.Blue) {
-                        val index = projects.count { it.kind == ProjectKind.VIDEO } + 1
-                        onCreate(ProjectKind.VIDEO, "Widescreen video $index", Canvas(1920, 1080, Rational(30, 1)))
+                        pickVisual(ProjectKind.VIDEO, Canvas(1920, 1080, Rational(30, 1)), false)
                     },
                     QuickTool("Templates", "Ready-made layouts", "◫", StudioAccents.Rose, soon = true),
                 )
@@ -166,7 +171,7 @@ fun HomeScreen(
                             Column(Modifier.weight(1f)) {
                                 Text("No projects yet", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Tap New Project. Pick a canvas size and frame rate. Then import video, photos or audio.",
+                                    "Tap New Project. Pick your videos or photos. The canvas fits your media, and you can change the aspect ratio any time in the editor.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -185,7 +190,7 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(22.dp))
                 Text(
-                    "Build 0.10.0 · Projects and media stay on this device. No account, no ads, no watermark.",
+                    "Build 0.11.0 · Projects and media stay on this device. No account, no ads, no watermark.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -194,13 +199,21 @@ fun HomeScreen(
         }
     }
 
-    if (showFormats) {
-        NewProjectDialog(
-            projects = projects,
-            onDismiss = { showFormats = false },
-            onCreate = { kind, name, canvas ->
-                showFormats = false
-                onCreate(kind, name, canvas)
+    if (showCreate) {
+        NewProjectStartDialog(
+            onDismiss = { showCreate = false },
+            onPickMedia = {
+                showCreate = false
+                pickVisual(ProjectKind.VIDEO, null, true)
+            },
+            onPickAudio = {
+                showCreate = false
+                pickAudio()
+            },
+            onStartBlank = {
+                showCreate = false
+                val index = projects.count { it.kind == ProjectKind.VIDEO } + 1
+                onCreate(ProjectKind.VIDEO, "Video $index", Canvas(1080, 1920, Rational(30, 1)))
             },
         )
     }
@@ -262,7 +275,7 @@ private fun NewProjectHero(onClick: () -> Unit) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Tap to import video, photos and audio. Pick a canvas for Reels, Shorts or YouTube.",
+                "Pick your videos or photos first. The canvas fits your media. Change the ratio any time in the editor.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFFE4EAFF),
                 textAlign = TextAlign.Center,
@@ -278,6 +291,108 @@ private fun NewProjectHero(onClick: () -> Unit) {
                 Text("Start New Project", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             }
         }
+    }
+}
+
+@Composable
+private fun NewProjectStartDialog(
+    onDismiss: () -> Unit,
+    onPickMedia: () -> Unit,
+    onPickAudio: () -> Unit,
+    onStartBlank: () -> Unit,
+) {
+    StudioDialog(onDismiss = onDismiss) {
+        StudioDialogHeader(
+            title = "New project",
+            subtitle = "Start with your videos or photos. The canvas fits your first file, and the ratio can change in the editor.",
+            glyph = "＋",
+            accent = StudioAccents.Blue,
+            onDismiss = onDismiss,
+        )
+        Spacer(Modifier.height(16.dp))
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(StudioAccents.heroGradient)
+                .clickable(onClick = onPickMedia)
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.2f))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text("▶", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Choose videos or photos", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Opens your gallery. Up to 20 files at once.",
+                    color = Color(0xFFE4EAFF),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Text("›", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                .clickable(onClick = onPickAudio)
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBadge("♪", StudioAccents.Cyan, size = 38.dp, glyphSize = 16)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Choose audio", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Music, voice notes and recordings",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                .clickable(onClick = onStartBlank)
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBadge("＋", StudioAccents.Amber, size = 38.dp, glyphSize = 16)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Start blank project", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "9:16 vertical canvas · 1080 × 1920 · 30 fps",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "No aspect ratio to choose now. Use the Ratio tool in the editor to switch between 9:16, 16:9, 1:1 and more.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -367,156 +482,5 @@ private fun RecentProjectCard(
                 Text("Delete", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             }
         }
-    }
-}
-
-@Composable
-private fun NewProjectDialog(
-    projects: List<ProjectSummary>,
-    onDismiss: () -> Unit,
-    onCreate: (ProjectKind, String, Canvas) -> Unit,
-) {
-    var selected by remember { mutableStateOf(starterOptions.first()) }
-    var name by remember { mutableStateOf("") }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(
-            Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 620.dp)
-                .clip(RoundedCornerShape(28.dp)),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge("＋", StudioAccents.Blue, size = 38.dp, glyphSize = 18)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("New project", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "Pick a canvas. You can import media right after.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    GlyphButton("✕", onClick = onDismiss)
-                }
-                Spacer(Modifier.height(16.dp))
-                Text("Aspect ratio & frame rate", style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.height(8.dp))
-                AdaptiveGrid(
-                    items = starterOptions,
-                    minCellWidth = 150.dp,
-                    spacing = 10.dp,
-                    maxColumns = 3,
-                ) { option, cell ->
-                    AspectOptionCard(
-                        option = option,
-                        selected = option == selected,
-                        modifier = cell,
-                        onClick = { selected = option },
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { if (it.length <= 60) name = it },
-                    label = { Text("Project name (optional)") },
-                    placeholder = { Text(selected.title) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(16.dp))
-                GradientButton(
-                    text = "Create project · ${selected.canvas.width * selected.canvas.height / 1_000_000} MP",
-                    glyph = "＋",
-                    onClick = {
-                        val index = projects.count { it.kind == selected.kind } + 1
-                        val finalName = name.trim().ifEmpty { "${selected.title} $index" }
-                        onCreate(selected.kind, finalName, selected.canvas)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Saved in app storage · no account needed",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AspectOptionCard(
-    option: StarterOption,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(18.dp)
-    val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-    val background = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
-    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-    val aspect = option.canvas.aspectRatio
-    Column(
-        modifier
-            .clip(shape)
-            .background(background)
-            .border(if (selected) 2.dp else 1.dp, borderColor, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.height(54.dp), contentAlignment = Alignment.Center) {
-            val shapeModifier = if (aspect >= 1f) {
-                Modifier
-                    .height(42.dp)
-                    .width((42f * aspect).coerceAtMost(74f).dp)
-            } else {
-                Modifier
-                    .height(54.dp)
-                    .width((54f * aspect).coerceAtLeast(22f).dp)
-            }
-            Box(
-                shapeModifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(Brush.linearGradient(listOf(lerp(option.swatch, Color.White, 0.25f), option.swatch))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("＋", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            option.title,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            "${option.canvas.width} × ${option.canvas.height}",
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
-        Text(
-            "${option.canvas.fps.toDisplayString()} fps · ${option.subtitle.substringAfter("· ").trim()}",
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }

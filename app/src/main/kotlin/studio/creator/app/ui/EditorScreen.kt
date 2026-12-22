@@ -172,7 +172,13 @@ private fun EditorTopBar(state: EditorUiState, viewModel: StudioViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlyphButton("‹", onClick = { viewModel.closeEditor() }, glyphSize = 28, size = 42.dp)
-            Column(Modifier.weight(1f).padding(horizontal = 2.dp)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { viewModel.setPanel(EditorPanel.RATIO) }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            ) {
                 Text(
                     state.project.name,
                     style = MaterialTheme.typography.titleMedium,
@@ -313,8 +319,8 @@ private fun PreviewArea(state: EditorUiState, modifier: Modifier) {
                 }
                 if (active.isEmpty()) {
                     val layout = measurer.measure(
-                        AnnotatedString("Empty frame"),
-                        style = TextStyle(color = Color(0xFF6B7280), fontSize = 14.sp),
+                        AnnotatedString("Tap Media to add videos or photos"),
+                        style = TextStyle(color = Color(0xFF8A94A6), fontSize = 14.sp),
                     )
                     drawText(layout, topLeft = Offset((size.width - layout.size.width) / 2f, (size.height - layout.size.height) / 2f))
                 }
@@ -665,6 +671,7 @@ private fun ToolDock(
             DockItem("Speed", "»", selected = state.panel == EditorPanel.SPEED, accent = StudioAccents.Violet, onClick = { viewModel.setPanel(EditorPanel.SPEED) })
             DockItem("Volume", "◉", selected = state.panel == EditorPanel.AUDIO, accent = StudioAccents.Teal, onClick = { viewModel.setPanel(EditorPanel.AUDIO) })
             DockItem("Look", "◐", selected = state.panel == EditorPanel.LOOK, accent = StudioAccents.Rose, onClick = { viewModel.setPanel(EditorPanel.LOOK) })
+            DockItem("Ratio", "▭", selected = state.panel == EditorPanel.RATIO, accent = StudioAccents.Teal, onClick = { viewModel.setPanel(EditorPanel.RATIO) })
             DockItem("Text", "T", selected = state.panel == EditorPanel.TEXT, accent = StudioAccents.Blue, onClick = { viewModel.setPanel(EditorPanel.TEXT) })
             DockItem("Color", "■", selected = false, accent = StudioAccents.Teal, onClick = { viewModel.addColorClip() })
             DockItem("Duplicate", "⧉", selected = false, enabled = state.selectedClip != null, accent = StudioAccents.Violet, onClick = { viewModel.duplicateSelected() })

@@ -173,5 +173,38 @@ class TimelineAndHistoryTest {
         assertEquals(-3f, right.volumeDb, 0f)
     }
 
+    @Test
+    fun setCanvasChangesAspectRatioKeepsClipsAndUndoes() {
+        val p = baseProject()
+        val stack = UndoStack(p)
+        assertTrue(stack.execute(EditorCommand.SetCanvas(1080, 1920)) is OpResult.Ok)
+        val changed = stack.present
+        assertEquals(1080, changed.canvas.width)
+        assertEquals(1920, changed.canvas.height)
+        assertEquals(p.canvas.fps, changed.canvas.fps)
+        // Clips keep their timing and content when the canvas shape changes.
+        assertEquals(p.tracks, changed.tracks)
+        assertEquals(p.assets, changed.assets)
+        assertEquals(4_000_000L, changed.durationMicros)
+
+        assertTrue(stack.undo())
+        assertEquals(p.canvas, stack.present.canvas)
+        assertTrue(stack.redo())
+        assertEquals(1080, stack.present.canvas.width)
+    }
+
+    @Test
+    fun setCanvasRejectsInvalidSizesAndFrameRates() {
+        val p = baseProject()
+        assertTrue(TimelineOps.setCanvas(p, 1081, 1920) is OpResult.Error)
+        assertTrue(TimelineOps.setCanvas(p, 0, 1080) is OpResult.Error)
+        assertTrue(TimelineOps.setCanvas(p, 1080, 9000) is OpResult.Error)
+        assertTrue(TimelineOps.setCanvas(p, 1080, 1920, Rational(0, 1)) is OpResult.Error)
+        assertTrue(TimelineOps.setCanvas(p, 1080, 1920, Rational(300, 1)) is OpResult.Error)
+        val ok = TimelineOps.setCanvas(p, 1920, 1080, Rational(60, 1)) as OpResult.Ok
+        assertEquals(1920, ok.project.canvas.width)
+        assertEquals(Rational(60, 1), ok.project.canvas.fps)
+    }
+
     private fun parsePositive(text: String): Rational = (parseRate(text) as RateParseResult.Positive).rate
 }

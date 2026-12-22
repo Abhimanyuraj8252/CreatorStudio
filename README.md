@@ -4,7 +4,7 @@
 No subscription. No watermark. No upload. No export limits. Every feature is built in the open under
 Apache-2.0.
 
-> **Build status: 0.10.0 (early preview, active development).**
+> **Build status: 0.11.0 (early preview, active development).**
 > The planning engine, project storage, media import pipeline, GPU preview, preview audio and MP4
 > export are written. The editor is **not feature-complete yet**. See
 > [What works today](#what-works-today) and [Roadmap](#roadmap). Android-only code paths are compiled
@@ -45,12 +45,12 @@ This repository implements the specification in `Android_Creator_Studio_Master_I
 
 | Item | Value |
 | --- | --- |
-| Current build | 0.10.0 (versionCode 11), debug APK only |
+| Current build | 0.11.0 (versionCode 12), debug APK only |
 | Package | `studio.creator.app` |
 | Platform | Android 8.0+ (API 26+), target/compile SDK 35 |
 | Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) |
 | Modules | `:core:model` (pure engine), `:core:project` (storage), `:app` (Android UI + media) |
-| Engine tests | 97 JVM unit tests, all passing (86 model + 11 project); CI also passes on GitHub Actions |
+| Engine tests | 99 JVM unit tests, all passing (88 model + 11 project); CI also passes on GitHub Actions |
 | Build check | `./gradlew :app:assembleDebug` passes |
 | License | Apache License 2.0 |
 | Third-party runtime deps | AndroidX, Kotlin coroutines, kotlinx.serialization only |

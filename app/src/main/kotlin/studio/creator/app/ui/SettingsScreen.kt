@@ -1,6 +1,8 @@
 package studio.creator.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,6 +45,7 @@ import studio.creator.core.model.ai.AiConfigOps
 import studio.creator.core.model.ai.AiFeature
 import studio.creator.core.model.ai.AiProviderCatalog
 import studio.creator.core.model.ai.AiProviderConfig
+import studio.creator.core.model.ai.AiProviderPreset
 import studio.creator.core.model.ai.AiSettings
 import studio.creator.core.project.ProjectSummary
 
@@ -131,7 +135,7 @@ fun SettingsScreen(
                                 IconBadge("✦", StudioAccents.Violet, size = 40.dp, glyphSize = 17)
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    "No AI provider yet. Tap Add provider and pick one, for example Google Gemini, Groq or OpenRouter.",
+                                    "No AI provider yet. Tap Add provider. ${AiProviderCatalog.presets.size} providers are built in: Gemini, OpenAI, Claude, Groq, Cerebras, OpenRouter, Together, Fireworks, Mistral, DeepSeek, xAI, Perplexity, Ollama, LM Studio and a custom server.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
@@ -197,7 +201,7 @@ fun SettingsScreen(
                     accent = StudioAccents.Amber,
                 ) {
                     Column(Modifier.fillMaxWidth()) {
-                        InfoRow("Version", "0.10.0 (build 11)")
+                        InfoRow("Version", "0.11.0 (build 12)")
                         HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         InfoRow("License", "Apache-2.0")
                         HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -400,109 +404,195 @@ private fun AiProviderDialog(
 ) {
     val startPreset = AiProviderCatalog.preset(initial?.presetId ?: "gemini")
     var presetId by remember { mutableStateOf(initial?.presetId ?: startPreset.id) }
-    var category by remember { mutableStateOf(startPreset.category) }
+    var category by remember { mutableStateOf("All") }
     var name by remember { mutableStateOf(initial?.name ?: startPreset.name) }
     var baseUrl by remember { mutableStateOf(initial?.baseUrl ?: startPreset.baseUrl) }
     var style by remember { mutableStateOf(initial?.style ?: startPreset.style) }
     var keysText by remember { mutableStateOf(initial?.keys?.joinToString("\n").orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     var showKeys by remember { mutableStateOf(initial == null || initial.keys.isEmpty()) }
+    val selectedPreset = AiProviderCatalog.preset(presetId)
+    val categories = remember { listOf("All") + AiProviderCatalog.categories }
+    val visiblePresets = remember(category) {
+        if (category == "All") AiProviderCatalog.presets else AiProviderCatalog.presetsIn(category)
+    }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Add AI provider" else "Edit provider") },
-        text = {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                Text("Category", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    AiProviderCatalog.categories.forEach { item ->
-                        if (item == category) {
-                            Button(onClick = { category = item }) { Text(item) }
-                        } else {
-                            TextButton(onClick = { category = item }) { Text(item) }
-                        }
-                        Spacer(Modifier.padding(start = 2.dp))
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    AiProviderCatalog.presetsIn(category).forEach { preset ->
-                        if (preset.id == presetId) {
-                            Button(onClick = { }) { Text(preset.name) }
-                        } else {
-                            OutlinedButton(onClick = {
-                                presetId = preset.id
-                                name = preset.name
-                                baseUrl = preset.baseUrl
-                                style = preset.style
-                                error = null
-                            }) { Text(preset.name) }
-                        }
-                        Spacer(Modifier.padding(start = 4.dp))
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    AiProviderCatalog.preset(presetId).note + " API type: " + style.name,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    StudioDialog(onDismiss = onDismiss) {
+        StudioDialogHeader(
+            title = if (initial == null) "Add AI provider" else "Edit provider",
+            subtitle = "${AiProviderCatalog.presets.size} providers are built in. Pick one, then paste its API key.",
+            glyph = "AI",
+            accent = StudioAccents.Violet,
+            onDismiss = onDismiss,
+        )
+        Spacer(Modifier.height(14.dp))
+
+        Text("1 · Pick a provider", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            categories.forEach { item ->
+                StudioPill(
+                    text = if (item == "All") "All (${AiProviderCatalog.presets.size})" else item,
+                    selected = category == item,
+                    onClick = { category = item },
                 )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { if (it.length <= 60) name = it },
-                    label = { Text("Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = { if (it.length <= 200) baseUrl = it.trim() },
-                    label = { Text("Base URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "API keys · one per line · tried in order",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (showKeys) {
-                    OutlinedTextField(
-                        value = keysText,
-                        onValueChange = { keysText = it.take(8000) },
-                        label = { Text(if (AiConfigOps.isLocalUrl(baseUrl)) "API keys (optional for local)" else "API keys") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    OutlinedButton(onClick = { showKeys = true }) { Text("Change keys (${initial?.keys?.size ?: 0} saved)") }
-                }
-                error?.let {
-                    Spacer(Modifier.height(6.dp))
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val keys = keysText.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-                val savedKeys = if (initial != null && !showKeys) initial.keys else keys
-                val base = initial ?: AiProviderConfig(id = AiConfigOps.createId(existing, name), name = name.trim())
-                val config = base.copy(
-                    presetId = presetId,
-                    name = name.trim(),
-                    baseUrl = baseUrl.trim(),
-                    style = style,
-                    keys = savedKeys,
+        }
+        Spacer(Modifier.height(8.dp))
+        AdaptiveGrid(
+            items = visiblePresets,
+            minCellWidth = 140.dp,
+            spacing = 8.dp,
+            maxColumns = 3,
+        ) { preset, cell ->
+            ProviderPresetCard(
+                preset = preset,
+                selected = preset.id == presetId,
+                modifier = cell,
+                onClick = {
+                    presetId = preset.id
+                    name = preset.name
+                    baseUrl = preset.baseUrl
+                    style = preset.style
+                    error = null
+                },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "${selectedPreset.note} API type: ${style.name}.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Spacer(Modifier.height(14.dp))
+        Text("2 · Name and key", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = name,
+            onValueChange = { if (it.length <= 60) name = it },
+            label = { Text("Display name") },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = { if (it.length <= 200) baseUrl = it.trim() },
+            label = { Text("Base URL") },
+            supportingText = { Text("Filled from the provider you picked. You can edit it.") },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (AiConfigOps.isLocalUrl(baseUrl)) "API keys (optional for a local server)" else "API keys · one per line · tried in order",
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Spacer(Modifier.height(4.dp))
+        if (showKeys) {
+            OutlinedTextField(
+                value = keysText,
+                onValueChange = { keysText = it.take(8000) },
+                placeholder = { Text("Paste your API key here") },
+                supportingText = { Text("Keys stay on this device. They are not encrypted.") },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${initial?.keys?.size ?: 0} key(s) saved on this device",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
-                val problem = AiConfigOps.validate(config)
-                if (problem != null) error = problem else onSave(config)
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+                OutlinedButton(onClick = { showKeys = true }, shape = RoundedCornerShape(14.dp)) { Text("Change keys") }
+            }
+        }
+        error?.let {
+            Spacer(Modifier.height(6.dp))
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f),
+            ) { Text("Cancel") }
+            GradientButton(
+                text = if (initial == null) "Add provider" else "Save changes",
+                glyph = "✓",
+                onClick = {
+                    val keys = keysText.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    val savedKeys = if (initial != null && !showKeys) initial.keys else keys
+                    val base = initial ?: AiProviderConfig(id = AiConfigOps.createId(existing, name.trim()), name = name.trim())
+                    val config = base.copy(
+                        presetId = presetId,
+                        name = name.trim(),
+                        baseUrl = baseUrl.trim(),
+                        style = style,
+                        keys = savedKeys,
+                    )
+                    val problem = AiConfigOps.validate(config)
+                    if (problem != null) error = problem else onSave(config)
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProviderPresetCard(
+    preset: AiProviderPreset,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    val background = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
+    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+    Column(
+        modifier
+            .clip(shape)
+            .background(background)
+            .border(if (selected) 2.dp else 1.dp, borderColor, shape)
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(
+                preset.name.take(2).uppercase(),
+                if (selected) StudioAccents.Violet else StudioAccents.Violet.copy(alpha = 0.65f),
+                size = 30.dp,
+                glyphSize = 11,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                preset.name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            preset.note,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
@@ -517,69 +607,104 @@ private fun AiModelDialog(
     var feature by remember { mutableStateOf(AiFeature.DEFAULT) }
     val filtered = provider.knownModels.filter { it.contains(query.trim(), ignoreCase = true) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column(Modifier.heightIn(max = 480.dp)) {
-                Text("Pick the tool, then pick its model", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    AiFeature.entries.forEach { item ->
-                        if (item == feature) {
-                            Button(onClick = { feature = item }) { Text(item.label) }
-                        } else {
-                            OutlinedButton(onClick = { feature = item }) { Text(item.label) }
-                        }
-                        Spacer(Modifier.padding(start = 4.dp))
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
+    StudioDialog(onDismiss = onDismiss) {
+        StudioDialogHeader(
+            title = provider.name,
+            subtitle = "Pick the model for each AI tool",
+            glyph = "MD",
+            accent = StudioAccents.Violet,
+            onDismiss = onDismiss,
+        )
+        Spacer(Modifier.height(14.dp))
+        Text("Tool", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(4.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AiFeature.entries.forEach { item ->
+                StudioPill(text = item.label, selected = feature == item, onClick = { feature = item })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Current ${feature.label} model: ${provider.modelFor(feature).ifBlank { "none" }}",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onRefresh,
+                enabled = !busy,
+                shape = RoundedCornerShape(14.dp),
+            ) { Text(if (busy) "Loading models…" else "Load models") }
+            if (provider.knownModels.isNotEmpty()) {
                 Text(
-                    "Current ${feature.label} model: " + provider.modelFor(feature).ifBlank { "none" },
+                    "${provider.knownModels.size} loaded",
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(onClick = onRefresh, enabled = !busy) {
-                    Text(if (busy) "Loading models…" else "Load models from provider")
-                }
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Search models") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(6.dp))
-                if (provider.knownModels.isEmpty()) {
-                    Text(
-                        "No models loaded yet. Tap Load models from provider. Keys are tried in order until one works.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else if (filtered.isEmpty()) {
-                    Text("No model matches \"${query.trim()}\".", style = MaterialTheme.typography.bodySmall)
-                } else {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        filtered.forEach { model ->
-                            val selected = provider.modelFor(feature) == model
-                            TextButton(
-                                onClick = { onPick(feature, model) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    (if (selected) "✓ " else "") + model,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Search models") },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        if (provider.knownModels.isEmpty()) {
+            Text(
+                "No models loaded yet. Tap Load models. Keys are tried in order until one works.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (filtered.isEmpty()) {
+            Text("No model matches \"${query.trim()}\".", style = MaterialTheme.typography.bodySmall)
+        } else {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                filtered.forEach { model ->
+                    val selected = provider.modelFor(feature) == model
+                    val shape = RoundedCornerShape(12.dp)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                shape,
+                            )
+                            .clickable { onPick(feature, model) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            model,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selected) Text("✓", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
+        }
+        Spacer(Modifier.height(14.dp))
+        GradientButton(
+            text = "Done",
+            glyph = "✓",
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable

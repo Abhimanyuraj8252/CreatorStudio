@@ -107,6 +107,12 @@ sealed interface EditorCommand {
     }
 
     @Serializable
+    data class SetCanvas(val width: Int, val height: Int, val fps: Rational? = null) : EditorCommand {
+        override val label: String get() = "Change aspect ratio"
+        override fun apply(project: Project): OpResult = TimelineOps.setCanvas(project, width, height, fps)
+    }
+
+    @Serializable
     data class SetKeyframe(val clipId: String, val property: String, val keyframe: Keyframe) : EditorCommand {
         override val label: String get() = "Set keyframe"
         override fun apply(project: Project): OpResult = TimelineOps.setKeyframe(project, clipId, property, keyframe)

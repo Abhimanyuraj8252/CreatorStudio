@@ -77,7 +77,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.concurrent.ConcurrentHashMap
 
-enum class EditorPanel { NONE, SPEED, AUDIO, LOOK, TEXT, EXPORT }
+enum class EditorPanel { NONE, SPEED, AUDIO, LOOK, RATIO, TEXT, EXPORT }
 
 data class EditorUiState(
     val project: Project,
@@ -181,6 +181,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var previewJob: Job? = null
     private var exportJob: Job? = null
     private var aiToolJob: Job? = null
+    private var mediaCacheJob: Job? = null
 
     init {
         refreshProjects()
@@ -209,12 +210,57 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 withClip
             }
             _projects.value = withContext(Dispatchers.IO) { repository.list() }
-            openProject(created.id)
+            openEditor(created.id)
         }
     }
 
-    fun openProject(id: String) {
+    /**
+     * Starts a project from the media the user picked, without asking for an aspect ratio first.
+     * The canvas fits the first video or photo when [fitCanvas] is true; the ratio can always be
+     * changed later in the editor with the Ratio tool.
+     */
+    fun createProjectWithMedia(
+        kind: ProjectKind,
+        name: String?,
+        canvas: Canvas?,
+        uris: List<Uri>,
+        fitCanvas: Boolean = true,
+    ) {
+        if (uris.isEmpty()) return
         viewModelScope.launch {
+            val created = withContext(Dispatchers.IO) {
+                val index = repository.list().count { it.kind == kind } + 1
+                val title = name?.trim()?.takeIf { it.isNotEmpty() } ?: defaultProjectName(kind, index)
+                val blank = ProjectFactory.create(
+                    name = title,
+                    kind = kind,
+                    canvas = canvas ?: Canvas(1080, 1920, Rational(30, 1)),
+                    nowEpochMs = System.currentTimeMillis(),
+                )
+                repository.commit(blank)
+                blank
+            }
+            _projects.value = withContext(Dispatchers.IO) { repository.list() }
+            openEditor(created.id)
+            if (_editor.value?.project?.id == created.id) {
+                importMediaInternal(uris, fitCanvasToFirstMedia = fitCanvas)
+            }
+        }
+    }
+
+    private fun defaultProjectName(kind: ProjectKind, index: Int): String = when (kind) {
+        ProjectKind.VIDEO -> "Video $index"
+        ProjectKind.PHOTO -> "Photo edit $index"
+        ProjectKind.AUDIO -> "Audio project $index"
+        ProjectKind.MOTION -> "Motion graphics $index"
+    }
+
+    fun openProject(id: String) {
+        viewModelScope.launch { openEditor(id) }
+    }
+
+    private suspend fun openEditor(id: String) {
+        run {
             val loaded = withContext(Dispatchers.IO) {
                 val saved = repository.load(id) ?: return@withContext null
                 val autosave = repository.loadAutosave(id)
@@ -232,12 +278,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             if (loaded == null) {
                 _projects.value = withContext(Dispatchers.IO) { repository.list() }
-                return@launch
+                return@run
             }
             val (project, message, waveforms) = loaded
             stopPlayback()
             previewJob?.cancel()
             history = UndoStack(project)
+            val (exportWidth, exportHeight) = smartExportSize(project.canvas)
+            val exportBps = ExportPlanner.smartBitrateBps(exportWidth, exportHeight, project.canvas.fps)
             _editor.value = EditorUiState(
                 project = project,
                 selectedClipId = project.tracks.flatMap { it.clips }.firstOrNull()?.id,
@@ -245,7 +293,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 panel = EditorPanel.NONE,
                 message = message,
                 waveforms = waveforms,
-                exportSettings = EXPORT_SMART_DEFAULT.copy(fps = project.canvas.fps),
+                exportSettings = EXPORT_SMART_DEFAULT.copy(
+                    width = exportWidth,
+                    height = exportHeight,
+                    fps = project.canvas.fps,
+                    videoBitrateBps = exportBps,
+                ),
+                exportBitrateInput = (exportBps / 1000).toString(),
             )
             refreshPreviewFrame()
         }
@@ -255,6 +309,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun closeEditor() {
         previewJob?.cancel()
         exportJob?.cancel()
+        mediaCacheJob?.cancel()
         stopPlayback()
         stopAudio()
         previewPcm.clear()
@@ -746,6 +801,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Imports picked content URIs: copies files, probes them, and adds one clip per file. */
     fun importMedia(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch { importMediaInternal(uris) }
+    }
+
+    /**
+     * Import is split in two phases so a video appears fast: first copy and probe the files, then
+     * add every clip at once. Thumbnails and waveforms are built afterwards in the background;
+     * the timeline does not wait for them.
+     */
+    private suspend fun importMediaInternal(uris: List<Uri>, fitCanvasToFirstMedia: Boolean = false) {
         val state = _editor.value ?: return
         if (uris.isEmpty()) return
         if (state.importing) {
@@ -753,76 +818,168 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val projectId = state.project.id
-        update { it.copy(importing = true, importStatus = "Importing 0 of ${uris.size}…") }
-        viewModelScope.launch {
-            val imported = ArrayList<MediaAsset>()
-            val errors = ArrayList<String>()
-            val knownAssets = state.project.assets.toMutableList()
-            withContext(Dispatchers.IO) {
-                uris.forEachIndexed { index, uri ->
-                    runCatching { mediaImporter.import(projectId, uri, knownAssets) }
-                        .onSuccess { asset ->
-                            imported += asset
-                            if (knownAssets.none { it.id == asset.id }) knownAssets += asset
-                            runCatching {
-                                mediaCaches.ensureThumbnail(projectId, asset, repository)
-                                mediaCaches.ensureWaveform(projectId, asset, repository)
-                            }
-                        }
-                        .onFailure { error -> errors += (error.message ?: "Import failed.") }
-                    update { state -> state.copy(importStatus = "Importing ${index + 1} of ${uris.size}…") }
+        update { it.copy(importing = true, importStatus = "Copying 0 of ${uris.size}…") }
+        val imported = ArrayList<MediaAsset>()
+        val errors = ArrayList<String>()
+        val knownAssets = state.project.assets.toMutableList()
+        withContext(Dispatchers.IO) {
+            uris.forEachIndexed { index, uri ->
+                update { current -> current.copy(importStatus = "Copying ${index + 1} of ${uris.size}…") }
+                runCatching { mediaImporter.import(projectId, uri, knownAssets) }
+                    .onSuccess { asset ->
+                        imported += asset
+                        if (knownAssets.none { it.id == asset.id }) knownAssets += asset
+                    }
+                    .onFailure { error -> errors += (error.message ?: "Import failed.") }
+            }
+        }
+        val stack = history
+        if (stack == null || _editor.value?.project?.id != projectId) {
+            update { it.copy(importing = false, importStatus = null) }
+            return
+        }
+        val beforeIds = stack.present.tracks.flatMap { it.clips }.map { it.id }.toSet()
+        val startAt = _editor.value?.playheadMicros ?: 0L
+        var cursor = startAt
+        var importedClips = 0
+
+        // A project started from the picker fits its canvas to the first video or photo.
+        if (fitCanvasToFirstMedia && imported.isNotEmpty() && stack.present.tracks.all { it.clips.isEmpty() }) {
+            val fitted = fittedCanvas(imported.first(), stack.present.canvas)
+            if (fitted.width != stack.present.canvas.width || fitted.height != stack.present.canvas.height) {
+                when (val result = stack.execute(EditorCommand.SetCanvas(fitted.width, fitted.height))) {
+                    is OpResult.Ok -> {
+                        onProjectChanged("Canvas fitted to media", result.project)
+                        resetExportForCanvas(fitted)
+                    }
+                    is OpResult.Error -> notify(result.message)
                 }
             }
-            val stack = history
-            if (stack == null || _editor.value?.project?.id != projectId) {
-                update { it.copy(importing = false, importStatus = null) }
-                return@launch
+        }
+
+        for (asset in imported) {
+            val duration = if (asset.kind == MediaKind.IMAGE) MediaDefaults.STILL_CLIP_DURATION_MICROS else asset.durationMicros
+            when (val result = stack.execute(EditorCommand.ImportMedia(asset, atMicros = cursor))) {
+                is OpResult.Error -> errors += "${asset.displayName}: ${result.message}"
+                is OpResult.Ok -> {
+                    importedClips++
+                    cursor += duration
+                }
             }
-            val beforeIds = stack.present.tracks.flatMap { it.clips }.map { it.id }.toSet()
-            val startAt = _editor.value?.playheadMicros ?: 0L
-            var cursor = startAt
-            var importedClips = 0
-            for (asset in imported) {
-                val duration = if (asset.kind == MediaKind.IMAGE) MediaDefaults.STILL_CLIP_DURATION_MICROS else asset.durationMicros
-                when (val result = stack.execute(EditorCommand.ImportMedia(asset, atMicros = cursor))) {
-                    is OpResult.Error -> errors += "${asset.displayName}: ${result.message}"
-                    is OpResult.Ok -> {
-                        importedClips++
-                        cursor += duration
-                        onProjectChanged("Imported ${asset.displayName}", result.project)
+        }
+        if (importedClips > 0) {
+            val finalProject = stack.present
+            val newClips = finalProject.tracks.flatMap { it.clips }.filter { it.id !in beforeIds }
+            val selected = newClips.maxByOrNull { it.timelineStartMicros }?.id
+            update { current ->
+                current.copy(
+                    selectedClipId = selected ?: current.selectedClipId,
+                    playheadMicros = startAt.coerceIn(0L, finalProject.durationMicros),
+                    importing = false,
+                    importStatus = null,
+                )
+            }
+            onProjectChanged("Imported $importedClips ${if (importedClips == 1) "file" else "files"}", finalProject, selected)
+            if (selected != null) selectClip(selected)
+            buildMediaCachesInBackground(projectId, imported)
+        } else {
+            update { it.copy(importing = false, importStatus = null) }
+        }
+        if (errors.isNotEmpty()) {
+            val prefix = if (importedClips > 0) "Imported $importedClips. Some files were skipped: " else "Import failed: "
+            notify((prefix + errors.joinToString("; ")).take(240))
+        } else {
+            notify("Imported $importedClips ${if (importedClips == 1) "file" else "files"}.")
+        }
+    }
+
+    /** Builds thumbnails and waveform peaks without blocking the timeline. */
+    private fun buildMediaCachesInBackground(projectId: String, assets: List<MediaAsset>) {
+        if (assets.isEmpty()) return
+        mediaCacheJob?.cancel()
+        mediaCacheJob = viewModelScope.launch {
+            for (asset in assets) {
+                val peaks = withContext(Dispatchers.IO) {
+                    runCatching { mediaCaches.ensureThumbnail(projectId, asset, repository) }
+                    if (asset.hasAudio) {
+                        runCatching { mediaCaches.ensureWaveform(projectId, asset, repository) }
+                        mediaCaches.loadWaveform(asset.id)
+                    } else null
+                }
+                if (peaks != null) {
+                    update { current ->
+                        if (current.project.id == projectId) current.copy(waveforms = current.waveforms + (asset.id to peaks))
+                        else current
                     }
                 }
             }
-            if (importedClips > 0) {
-                val finalProject = stack.present
-                val newClips = finalProject.tracks.flatMap { it.clips }.filter { it.id !in beforeIds }
-                val selected = newClips.maxByOrNull { it.timelineStartMicros }?.id
-                val waveforms = withContext(Dispatchers.IO) {
-                    finalProject.assets.filter { it.hasAudio }
-                        .mapNotNull { asset -> mediaCaches.loadWaveform(asset.id)?.let { asset.id to it } }
-                        .toMap()
-                }
-                update { current ->
-                    current.copy(
-                        selectedClipId = selected ?: current.selectedClipId,
-                        playheadMicros = startAt.coerceIn(0L, finalProject.durationMicros),
-                        waveforms = waveforms,
-                        importing = false,
-                        importStatus = null,
-                    )
-                }
-                if (selected != null) selectClip(selected)
-                refreshPreviewFrame()
-            } else {
-                update { it.copy(importing = false, importStatus = null) }
-            }
-            if (errors.isNotEmpty()) {
-                val prefix = if (importedClips > 0) "Imported $importedClips. Some files were skipped: " else "Import failed: "
-                notify((prefix + errors.joinToString("; ")).take(240))
-            } else {
-                notify("Imported $importedClips ${if (importedClips == 1) "file" else "files"}.")
+        }
+    }
+
+    /** Picks a canvas with the same orientation as the first imported video or photo. */
+    private fun fittedCanvas(asset: MediaAsset, current: Canvas): Canvas {
+        val width = asset.orientedWidth
+        val height = asset.orientedHeight
+        if (width <= 0 || height <= 0) return current
+        val aspect = width.toFloat() / height.toFloat()
+        val (targetWidth, targetHeight) = when {
+            aspect > 1.15f -> 1920 to 1080
+            aspect < 0.87f -> 1080 to 1920
+            else -> 1080 to 1080
+        }
+        return current.copy(width = targetWidth, height = targetHeight)
+    }
+
+    /** Changes the canvas shape as one undoable edit. Clips keep their timing and content. */
+    fun applyCanvasPreset(width: Int, height: Int) {
+        val state = _editor.value ?: return
+        val canvas = state.project.canvas
+        if (canvas.width == width && canvas.height == height) return
+        val result = EditorCommand.SetCanvas(width, height).apply(state.project)
+        when (result) {
+            is OpResult.Error -> notify(result.message)
+            is OpResult.Ok -> {
+                history?.commit("Change aspect ratio", result.project)
+                onProjectChanged("Canvas changed to $width × $height (${aspectLabel(width, height)})", result.project)
+                resetExportForCanvas(result.project.canvas)
             }
         }
+    }
+
+    /** Fits the export plan to a new canvas so the export never keeps the old shape. */
+    private fun resetExportForCanvas(canvas: Canvas) {
+        val (exportWidth, exportHeight) = smartExportSize(canvas)
+        update { current ->
+            val codec = current.exportSettings.videoCodec
+            val bps = ExportPlanner.smartBitrateBps(exportWidth, exportHeight, canvas.fps, codec)
+            current.copy(
+                exportSettings = current.exportSettings.copy(
+                    width = exportWidth,
+                    height = exportHeight,
+                    fps = canvas.fps,
+                    videoBitrateBps = bps,
+                ),
+                exportBitrateInput = (bps / 1000).toString(),
+                exportError = null,
+            )
+        }
+    }
+
+    /** Export size for a canvas: the canvas itself, or scaled to a 1080 px short side. */
+    private fun smartExportSize(canvas: Canvas): Pair<Int, Int> {
+        val shortSide = minOf(canvas.width, canvas.height)
+        if (shortSide <= 1080) return canvas.width to canvas.height
+        val scale = 1080.0 / shortSide
+        val width = ((canvas.width * scale).toInt() / 2 * 2).coerceAtLeast(2)
+        val height = ((canvas.height * scale).toInt() / 2 * 2).coerceAtLeast(2)
+        return width to height
+    }
+
+    private fun aspectLabel(width: Int, height: Int): String {
+        val ratio = width.toFloat() / height.toFloat()
+        val known = listOf("9:16" to 9f / 16f, "16:9" to 16f / 9f, "1:1" to 1f, "4:5" to 4f / 5f, "5:4" to 5f / 4f, "4:3" to 4f / 3f, "3:4" to 3f / 4f, "21:9" to 21f / 9f, "3:2" to 1.5f, "2:3" to 2f / 3f)
+        return known.firstOrNull { (_, value) -> kotlin.math.abs(value - ratio) < 0.02f }?.first
+            ?: String.format(java.util.Locale.US, "%.2f:1", ratio)
     }
 
     /** Requests a preview frame: GPU composite when OpenGL works, Compose fallback otherwise. */
@@ -1300,6 +1457,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         previewJob?.cancel()
         exportJob?.cancel()
         aiToolJob?.cancel()
+        mediaCacheJob?.cancel()
         previewAudioPlayer.shutdown()
         previewPcm.clear()
         frameLoader.shutdown()
