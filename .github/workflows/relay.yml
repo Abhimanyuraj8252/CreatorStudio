@@ -10,8 +10,12 @@ jobs:
           fetch-depth: 0
       - name: Fetch archive
         run: |
-          set -e
-          curl -fL "https://tmpfiles.org/dl/1797945883.ba981e816d4ff32c/w3AkkChlcUtP/cs-080.tar.gz" -o /tmp/cs.tar.gz
+          set -euxo pipefail
+          URL="https://tmpfiles.org/dl/1797945883.ba981e816d4ff32c/w3AkkChlcUtP/cs-080.tar.gz"
+          CODE=$(curl -sS -L -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36" --retry 3 --retry-delay 2 -o /tmp/cs.tar.gz -w "%{http_code}" "$URL")
+          echo "http_code=$CODE size=$(stat -c %s /tmp/cs.tar.gz)"
+          head -c 400 /tmp/cs.tar.gz | strings | head -5 || true
+          test "$CODE" = "200"
           echo "24bfedf66b62abd21709f9497398d0263f49075b443b329fc6575547d02b95b6  /tmp/cs.tar.gz" | sha256sum -c -
           mkdir -p /tmp/src && tar -xzf /tmp/cs.tar.gz -C /tmp/src
           cp -a /tmp/src/. .
