@@ -32,3 +32,4 @@ The home tile "AI tools" opens one screen with three modes: Script, Captions and
 - The chat call, the screen and the project save are compiled only. They were not run on a device
   and no live provider call was made.
 - The chat reply parsing and the timeline apply code are covered by JVM tests.
+- The old `AiScriptScreen.kt` file was removed; `AiToolsScreen.kt` replaces it.
