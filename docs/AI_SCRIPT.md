@@ -1,21 +1,34 @@
-# AI script tool (0.8.0)
+# AI tools (0.8.0 script, 0.9.0 captions and auto edit)
 
-The home tile "AI script" opens a screen that writes a video script from a topic.
+The home tile "AI tools" opens one screen with three modes: Script, Captions and Auto edit.
 
 ## How it works
 
-1. The app picks the provider and model for the Script feature (`AiProviderPick.pick`).
-   A provider with a Script model assigned in Settings wins. Otherwise the first enabled
+1. The app picks the provider and model for the selected feature (`AiProviderPick.pick`).
+   A provider with a model assigned to that feature in Settings wins. Otherwise the first enabled
    provider with a usable model is used.
-2. The prompt is built by `AiPrompts.script(topic, durationSeconds)` in `:core:model`.
-3. `AiClient.chat` sends one chat request. It uses the same key order and failover rule as
-   the model list: 401, 403, 408, 429 or a 5xx moves to the next key. The screen shows which
-   keys were tried.
-4. The reply text is shown with a Copy button. The reply is not added to the timeline.
+2. The prompt is built in `:core:model` (`AiPrompts.script`, `AiToolPrompts.captions`,
+   `AiToolPrompts.autoEdit`).
+3. `AiClient.chat` sends one chat request. It uses the same key order and failover rule as the
+   model list: 401, 403, 408, 429 or a 5xx moves to the next key. The screen shows which keys were
+   tried.
+4. The reply text is shown with a Copy button.
+
+## Modes
+
+- **Script**: topic and target length (5 to 600 s). Lines become caption cues by text length when
+  applied to a project. Text in square brackets (visual notes) is removed on apply.
+- **Captions**: paste a script or text. Lines are cleaned (numbering, bullets, quotes removed) and
+  get a share of the video length by text size (`CaptionPlanner.cues`).
+- **Auto edit**: brief and video length. The reply must use `start-end | text` in seconds
+  (`AiEditPlan.parse`). On apply, video clips are cut at beat boundaries and text clips are added
+  (`AutoEditOps.apply`). Make a copy of the project first if you want to keep the old cut.
 
 ## Limits
 
-- The topic and the script are sent to the provider you chose. Check facts and wording.
-- The chat call and the screen are compiled only. They were not run on a device and no live
-  provider call was made.
-- Captions, auto edit and image tools are not built yet.
+- The input goes to the provider you chose. Check facts and wording before you publish.
+- Captions start from text. True speech-to-text from audio is not built yet.
+- Applying writes the project file directly. It does not go through the editor undo stack.
+- The chat call, the screen and the project save are compiled only. They were not run on a device
+  and no live provider call was made.
+- The chat reply parsing and the timeline apply code are covered by JVM tests.

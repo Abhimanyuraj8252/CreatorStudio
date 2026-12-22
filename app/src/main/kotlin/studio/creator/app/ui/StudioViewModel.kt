@@ -59,11 +59,16 @@ import studio.creator.core.model.Track
 import studio.creator.core.model.TrackKind
 import studio.creator.core.model.UndoStack
 import studio.creator.core.model.ai.AiConfigOps
+import studio.creator.core.model.ai.AiEditPlan
 import studio.creator.core.model.ai.AiFeature
 import studio.creator.core.model.ai.AiPrompts
 import studio.creator.core.model.ai.AiProviderConfig
 import studio.creator.core.model.ai.AiProviderPick
 import studio.creator.core.model.ai.AiSettings
+import studio.creator.core.model.ai.AiToolPrompts
+import studio.creator.core.model.ai.AutoEditOps
+import studio.creator.core.model.ai.CaptionPlanner
+import studio.creator.core.model.ai.CaptionText
 import studio.creator.core.model.parseRate
 import studio.creator.core.project.ProjectRepository
 import studio.creator.core.project.ProjectSummary
@@ -122,14 +127,21 @@ data class EditorUiState(
     val durationMicros: Long get() = project.durationMicros
 }
 
-/** State of the AI script tool on its own screen. */
-data class AiScriptState(
-    val topic: String = "",
+/** State of the AI tools screen: Script, Captions and Auto edit share one flow. */
+data class AiToolState(
+    val mode: AiFeature = AiFeature.SCRIPT,
+    val input: String = "",
     val durationInput: String = "30",
     val busy: Boolean = false,
     val result: String? = null,
     val status: String? = null,
     val error: String? = null,
+    /** Number of parsed caption lines or edit beats in [result]. */
+    val parsedCount: Int = 0,
+    val parsedLabel: String = "",
+    val targetProjectId: String? = null,
+    val applying: Boolean = false,
+    val applyMessage: String? = null,
 )
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
@@ -156,8 +168,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val aiBusyIds: StateFlow<Set<String>> = _aiBusyIds.asStateFlow()
     private val _aiMessage = MutableStateFlow<String?>(null)
     val aiMessage: StateFlow<String?> = _aiMessage.asStateFlow()
-    private val _aiScript = MutableStateFlow(AiScriptState())
-    val aiScript: StateFlow<AiScriptState> = _aiScript.asStateFlow()
+    private val _aiTool = MutableStateFlow(AiToolState())
+    val aiTool: StateFlow<AiToolState> = _aiTool.asStateFlow()
 
     private val _editor = MutableStateFlow<EditorUiState?>(null)
     val editor: StateFlow<EditorUiState?> = _editor.asStateFlow()
@@ -168,7 +180,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var audioJob: Job? = null
     private var previewJob: Job? = null
     private var exportJob: Job? = null
-    private var scriptJob: Job? = null
+    private var aiToolJob: Job? = null
 
     init {
         refreshProjects()
@@ -371,66 +383,117 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // ---------------------------------------------------------------- AI script tool
+    // ---------------------------------------------------------------- AI tools (script, captions, auto edit)
 
-    fun updateAiScriptTopic(value: String) = _aiScript.update { it.copy(topic = value, error = null) }
-    fun updateAiScriptDuration(value: String) = _aiScript.update { it.copy(durationInput = value.filter { ch -> ch.isDigit() }, error = null) }
+    fun setAiToolMode(mode: AiFeature) = _aiTool.update {
+        it.copy(mode = mode, result = null, status = null, error = null, parsedCount = 0, parsedLabel = "", applyMessage = null)
+    }
 
-    fun clearAiScript() = _aiScript.update { it.copy(result = null, status = null, error = null) }
+    fun updateAiToolInput(value: String) = _aiTool.update { it.copy(input = value, error = null) }
+    fun updateAiToolDuration(value: String) = _aiTool.update { it.copy(durationInput = value.filter { ch -> ch.isDigit() }.take(6), error = null) }
+    fun selectAiToolProject(id: String) = _aiTool.update { it.copy(targetProjectId = id, applyMessage = null) }
+
+    fun clearAiTool() = _aiTool.update { it.copy(result = null, status = null, error = null, parsedCount = 0, parsedLabel = "", applyMessage = null) }
+
+    private fun aiToolMissingInput(mode: AiFeature): String = when (mode) {
+        AiFeature.SCRIPT -> "Enter a topic for the script."
+        AiFeature.CAPTIONS -> "Paste a script or text to split into captions."
+        AiFeature.AUTO_EDIT -> "Describe your footage or the edit you want."
+        AiFeature.DEFAULT -> "Pick a tool."
+    }
+
+    /** Reads the reply into caption lines or edit beats and returns a count and a short label. */
+    private fun parseToolOutput(mode: AiFeature, reply: String, totalMicros: Long): Pair<Int, String> = when (mode) {
+        AiFeature.AUTO_EDIT -> {
+            val steps = AiEditPlan.parse(reply, totalMicros)
+            val withText = steps.count { it.text.isNotBlank() }
+            steps.size to "${steps.size} edit beats parsed ($withText with text, ${totalMicros / 1_000_000L} s plan)"
+        }
+        AiFeature.CAPTIONS -> {
+            val cues = CaptionPlanner.cues(CaptionText.parseLines(reply), totalMicros)
+            cues.size to "${cues.size} captions ready for the timeline"
+        }
+        AiFeature.SCRIPT -> {
+            val lines = CaptionPlanner.cues(CaptionText.parseLines(reply, stripBrackets = true), totalMicros)
+            lines.size to "${lines.size} script lines ready for the timeline"
+        }
+        AiFeature.DEFAULT -> 0 to ""
+    }
 
     /**
-     * Writes a video script with the provider and model picked for the SCRIPT feature.
-     * The chat call uses the same next-key failover as the model list.
+     * Runs the selected AI tool (script, captions or auto-edit plan) with the provider and model
+     * picked for that feature. The chat call uses the same next-key failover as the model list.
      */
-    fun generateAiScript() {
-        val state = _aiScript.value
+    fun generateAiTool() {
+        val state = _aiTool.value
         if (state.busy) return
-        val topic = state.topic.trim()
-        if (topic.isEmpty()) {
-            _aiScript.update { it.copy(error = "Enter a topic for the script.") }
+        val mode = state.mode
+        val input = state.input.trim()
+        if (mode == AiFeature.DEFAULT || input.isEmpty()) {
+            _aiTool.update { it.copy(error = aiToolMissingInput(mode)) }
             return
         }
+        val minSeconds = if (mode == AiFeature.CAPTIONS) 1 else 5
         val seconds = state.durationInput.trim().toIntOrNull()
-        if (seconds == null || seconds !in 5..600) {
-            _aiScript.update { it.copy(error = "Duration must be between 5 and 600 seconds.") }
+        if (seconds == null || seconds !in minSeconds..86_400) {
+            _aiTool.update { it.copy(error = "Length must be between $minSeconds and 86400 seconds.") }
             return
         }
-        val pick = AiProviderPick.pick(_aiSettings.value, AiFeature.SCRIPT)
+        val pick = AiProviderPick.pick(_aiSettings.value, mode)
         if (pick == null) {
-            _aiScript.update { it.copy(error = "No AI provider is ready. Add a provider with a model in Settings → AI providers.") }
+            _aiTool.update { it.copy(error = "No AI provider is ready for ${mode.label}. Add a provider with a model in Settings → AI providers.") }
             return
         }
-        val prompt = AiPrompts.script(topic, seconds)
-        _aiScript.update {
+        val prompt = when (mode) {
+            AiFeature.SCRIPT -> AiPrompts.script(input, seconds)
+            AiFeature.CAPTIONS -> AiToolPrompts.captions(input)
+            AiFeature.AUTO_EDIT -> AiToolPrompts.autoEdit(input, seconds)
+            AiFeature.DEFAULT -> return
+        }
+        val verb = when (mode) {
+            AiFeature.SCRIPT -> "Writing"
+            AiFeature.CAPTIONS -> "Making captions"
+            AiFeature.AUTO_EDIT -> "Planning the edit"
+            AiFeature.DEFAULT -> "Working"
+        }
+        _aiTool.update {
             it.copy(
                 busy = true,
                 result = null,
                 error = null,
-                status = "Writing with ${pick.provider.name} · ${pick.model}…",
+                status = "$verb with ${pick.provider.name} · ${pick.model}…",
+                parsedCount = 0,
+                parsedLabel = "",
+                applyMessage = null,
             )
         }
-        scriptJob?.cancel()
-        scriptJob = viewModelScope.launch {
+        aiToolJob?.cancel()
+        aiToolJob = viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 AiClient.chat(pick.provider, pick.model, prompt.system, prompt.user)
             }
             when (outcome) {
                 is AiChatResult.Success -> {
+                    val totalMicros = seconds.toLong() * 1_000_000L
+                    val (count, label) = parseToolOutput(mode, outcome.text, totalMicros)
                     val tried = if (outcome.attempts.size > 1) {
                         " Key ${outcome.usedKeyIndex + 1} worked. Tried: " + outcome.attempts.joinToString("; ") + "."
                     } else ""
-                    _aiScript.update {
+                    val note = if (count == 0) " The reply could not be read as ${mode.label.lowercase()} lines. Check the text and try again." else ""
+                    _aiTool.update {
                         it.copy(
                             busy = false,
                             result = outcome.text,
                             error = null,
-                            status = "Done with ${pick.provider.name} · ${pick.model}.$tried",
+                            status = "Done with ${pick.provider.name} · ${pick.model}. $label.$note$tried",
+                            parsedCount = count,
+                            parsedLabel = label,
                         )
                     }
                 }
                 is AiChatResult.Failure -> {
                     val tried = if (outcome.attempts.size > 1) " Tried: " + outcome.attempts.joinToString("; ") + "." else ""
-                    _aiScript.update {
+                    _aiTool.update {
                         it.copy(
                             busy = false,
                             result = null,
@@ -440,6 +503,65 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Adds the tool result to the selected project as one saved edit: captions/script lines become
+     * timed text clips, and an auto-edit plan also cuts video clips at the beat boundaries.
+     */
+    fun applyAiToolResult() {
+        val state = _aiTool.value
+        if (state.applying) return
+        val reply = state.result ?: return
+        val mode = state.mode
+        val projectId = state.targetProjectId ?: _projects.value.firstOrNull()?.id
+        if (projectId == null) {
+            _aiTool.update { it.copy(applyMessage = "Create a project first. Then apply the result to it.") }
+            return
+        }
+        val seconds = (state.durationInput.trim().toIntOrNull() ?: 30).coerceIn(1, 86_400)
+        _aiTool.update { it.copy(applying = true, applyMessage = null) }
+        viewModelScope.launch {
+            val message = withContext(Dispatchers.IO) {
+                val project = repository.load(projectId) ?: return@withContext "Project not found."
+                val requested = seconds.toLong() * 1_000_000L
+                val total = if (mode == AiFeature.AUTO_EDIT) maxOf(requested, project.durationMicros) else requested
+                val added: Int
+                val outcome: OpResult = when (mode) {
+                    AiFeature.AUTO_EDIT -> {
+                        val steps = AiEditPlan.parse(reply, total)
+                        added = steps.count { it.text.isNotBlank() }
+                        AutoEditOps.apply(project, steps, addCuts = true)
+                    }
+                    AiFeature.CAPTIONS -> {
+                        val cues = CaptionPlanner.cues(CaptionText.parseLines(reply), total)
+                        added = cues.size
+                        AutoEditOps.addCaptions(project, cues)
+                    }
+                    AiFeature.SCRIPT -> {
+                        val cues = CaptionPlanner.cues(CaptionText.parseLines(reply, stripBrackets = true), total)
+                        added = cues.size
+                        AutoEditOps.addCaptions(project, cues)
+                    }
+                    AiFeature.DEFAULT -> {
+                        added = 0
+                        OpResult.Error("Pick a tool.")
+                    }
+                }
+                when (outcome) {
+                    is OpResult.Error -> outcome.message
+                    is OpResult.Ok -> runCatching { repository.commit(outcome.project) }.fold(
+                        onSuccess = {
+                            if (mode == AiFeature.AUTO_EDIT) "Added $added text clips and cut video clips in \"${outcome.project.name}\"."
+                            else "Added $added text clips to \"${outcome.project.name}\"."
+                        },
+                        onFailure = { "Could not save the project: ${it.message ?: "unknown error"}" },
+                    )
+                }
+            }
+            _aiTool.update { it.copy(applying = false, applyMessage = message) }
+            refreshProjects()
         }
     }
 
@@ -1177,7 +1299,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         audioJob?.cancel()
         previewJob?.cancel()
         exportJob?.cancel()
-        scriptJob?.cancel()
+        aiToolJob?.cancel()
         previewAudioPlayer.shutdown()
         previewPcm.clear()
         frameLoader.shutdown()

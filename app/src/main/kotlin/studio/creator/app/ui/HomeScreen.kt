@@ -140,13 +140,12 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ToolTile(
-                    title = "AI script",
-                    subtitle = "Script from a topic",
+                    title = "AI tools",
+                    subtitle = "Script · captions · auto edit",
                     swatch = Color(0xFF3D7BFF),
                     onClick = onAiScript,
                 )
                 PlannedTile("Templates", "Ready-made layouts")
-                PlannedTile("Auto edit", "Beat-synced cuts")
             }
             Spacer(Modifier.height(22.dp))
 
@@ -175,7 +174,7 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                "Build 0.8.0: project storage, timeline editing, exact speed and time mapping, keyframes, media import, GPU preview with audio, volume and fades, colour looks, MP4 export, AI provider setup (saved keys per provider, live model list with search, model per tool, automatic next-key retry), and the AI script tool that writes a script from a topic with your chosen provider and model. Projects stay on this device.",
+                "Build 0.9.0: project storage, timeline editing, exact speed and time mapping, keyframes, media import, GPU preview with audio, volume and fades, colour looks, MP4 export, AI provider setup (saved keys per provider, live model list with search, model per tool, automatic next-key retry), and AI tools (script, captions, auto edit) that write with your chosen provider and apply the result to a project as timed text clips and cuts. Projects stay on this device.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

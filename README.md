@@ -4,7 +4,7 @@
 No subscription. No watermark. No upload. No export limits. Every feature is built in the open under
 Apache-2.0.
 
-> **Build status: 0.8.0 (early preview, active development).**
+> **Build status: 0.9.0 (early preview, active development).**
 > The planning engine, project storage, media import pipeline, GPU preview, preview audio and MP4
 > export are written. The editor is **not feature-complete yet**. See
 > [What works today](#what-works-today) and [Roadmap](#roadmap). Android-only code paths are compiled
@@ -45,12 +45,12 @@ This repository implements the specification in `Android_Creator_Studio_Master_I
 
 | Item | Value |
 | --- | --- |
-| Current build | 0.8.0 (versionCode 9), debug APK only |
+| Current build | 0.9.0 (versionCode 10), debug APK only |
 | Package | `studio.creator.app` |
 | Platform | Android 8.0+ (API 26+), target/compile SDK 35 |
 | Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) |
 | Modules | `:core:model` (pure engine), `:core:project` (storage), `:app` (Android UI + media) |
-| Engine tests | 83 JVM unit tests, all passing (72 model + 11 project); CI also passes on GitHub Actions |
+| Engine tests | 97 JVM unit tests, all passing (86 model + 11 project); CI also passes on GitHub Actions |
 | Build check | `./gradlew :app:assembleDebug` passes |
 | License | Apache License 2.0 |
 | Third-party runtime deps | AndroidX, Kotlin coroutines, kotlinx.serialization only |
@@ -152,8 +152,8 @@ into the APK but not yet run on a device.
 
 - Home screen (0.6.0): "New project" card opens a canvas picker (5 sizes, including 4:5), quick
   tools for Photo editor, Audio studio and Motion graphics, recent projects with a Delete action that
-  moves to trash, and a Settings button. An "AI script" tile opens the AI tool; honest "Soon" tiles
-  mark Templates and Auto edit.
+  moves to trash, and a Settings button. An "AI tools" tile opens Script, Captions and Auto edit;
+  an honest "Soon" tile marks Templates.
 - Settings screen: storage summary and location text, project/trash counts, Empty trash,
   autosave and history notes, version and license.
 - AI provider setup (0.7.0): category-wise provider presets (Gemini, OpenAI, Anthropic, Groq, Cerebras,
@@ -162,10 +162,12 @@ into the APK but not yet run on a device.
   "Models" loads the live model list from the provider, searches it, and lets you pick a model for
   Default / Script / Captions / Auto edit. A key that returns 401, 403, 408, 429 or 5xx is skipped
   and the next key is tried.
-- AI script tool (0.8.0): the home "AI script" tile shows the provider and model picked for Script,
-  takes a topic and target length (5 to 600 seconds), sends one chat request with the same next-key
-  failover, and shows the reply with a Copy button and the keys that were tried. Captions and
-  auto-edit tools that call these models are next.
+- AI tools (0.9.0, from 0.8.0): the home "AI tools" tile has three modes. Script writes a script
+  from a topic; Captions splits pasted text into short timed caption lines; Auto edit turns a brief
+  into `start-end | text` beats and cuts video clips at the beat boundaries. Each mode shows the
+  provider and model picked for it, uses the same next-key failover, and shows the reply with Copy
+  and the keys tried. A result can be applied to a chosen project as timed text clips and (for auto
+  edit) cuts. True speech-to-text from audio is not built yet; captions start from text.
 - Editor with preview, transport controls (play/pause, frame step, timecode), multitrack timeline
   (ruler, scrubbing, drag to move, tap to select, zoom, add track or color clip), undo/redo, and
   panels for Speed, Audio, Look, Text and Export.

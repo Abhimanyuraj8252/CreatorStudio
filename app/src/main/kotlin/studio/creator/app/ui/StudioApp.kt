@@ -56,7 +56,7 @@ fun StudioApp(viewModel: StudioViewModel = viewModel()) {
             viewModel = viewModel,
             onBack = { showSettings = false },
         )
-        showAiScript -> AiScriptScreen(
+        showAiScript -> AiToolsScreen(
             viewModel = viewModel,
             onBack = { showAiScript = false },
             onSettings = { showSettings = true },

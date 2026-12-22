@@ -1,6 +1,6 @@
 # Test report
 
-Date: 22 December 2026 (build 0.8.0; also 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
+Date: 22 December 2026 (build 0.9.0; also 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
 Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 8.7.3, Kotlin 2.0.21.
 
 ## Commands run
@@ -14,12 +14,37 @@ Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| `:core:model:test` | PASS, 72 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (9 + 10 + 7 + 7 + 10 + 8 + 10 + 11) |
+| `:core:model:test` | PASS, 86 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (9 + 10 + 14 + 7 + 7 + 10 + 8 + 10 + 11) |
 | `:core:project:test` | PASS, 11 tests, 0 failed, 0 skipped | `core/project/build/test-results/test/*.xml` (7 + 4) |
-| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,503,061 bytes, SHA-256 `1fea029da38aa18e9c45cce15ebe69da7679ef4e5a2719fb8f59304b224479e2`, versionName 0.8.0, versionCode 9) |
+| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,519,445 bytes, SHA-256 `28842323bc4cb83001f2da352b6977ff4175aca78b8554042d6633f970d3848c`, versionName 0.9.0, versionCode 10) |
 | Install and launch on device | NOT RUN | No device or emulator with hardware acceleration in this environment. |
 | UI interaction checks (Compose instrumentation) | NOT RUN | Requires device or emulator. |
 | GitHub Actions CI (unit tests + debug APK) | PASS | Run 50995716621 on commit `ed93296` (build 0.4.0); the 0.5.0 commit is checked by the same workflow on push. |
+
+## Changes in 0.9.0 checked by this run
+
+0.9.0 adds the Captions and Auto edit tools and turns the AI script screen into one AI tools
+screen with three modes (Script, Captions, Auto edit). Each mode uses its own provider/model pick
+(`AI_PROVIDER.pick(settings, feature)`), the same chat call and next-key failover as 0.8.0, and
+can apply its result to a chosen project:
+
+- Script and Captions: reply lines are cleaned, then `CaptionPlanner.cues` gives each line a share
+  of the video length by text size. `AutoEditOps.addCaptions` adds them as timed text clips.
+- Auto edit: the reply format is `start-end | text` (seconds). `AiEditPlan.parse` accepts decimals
+  and clamps to the video length. `AutoEditOps.apply` splits video clips at beat boundaries and
+  adds the text clips. Existing clips are kept unless split.
+
+Checked by 14 new JVM tests (`AiToolsTest`, 97 tests in total with 11 in `:core:project`): caption
+and edit prompt text and limits; caption line cleaning (numbering, bullets, bold, quotes, brackets,
+long lines, 300 cue cap); time distribution by text length and full coverage of the length; edit
+plan parsing of good, decimal, textless, negative, reversed and past-the-end lines; clamping to the
+video length; adding captions as text clips; splitting only video clips at beat boundaries; edge
+boundaries not splitting; cut-only plans; empty or too-short steps returning an error; empty project.
+
+Not tested: `AiClient.chat` over the real network, failover against a live provider, the AI tools
+screen, mode chips, project chips, the Apply button, and saving the applied edits to a project file.
+The parse and apply code is tested on the JVM; the screen and file write compile into the debug APK
+only. No device run and no live provider call was made.
 
 ## Changes in 0.8.0 checked by this run
 
