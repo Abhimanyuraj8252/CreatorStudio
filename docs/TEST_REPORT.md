@@ -1,6 +1,6 @@
 # Test report
 
-Date: 22 December 2026 (build 0.9.0; also 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
+Date: 22 December 2026 (build 0.10.0; also 0.9.0, 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
 Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 8.7.3, Kotlin 2.0.21.
 
 ## Commands run
@@ -16,10 +16,35 @@ Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 
 | --- | --- | --- |
 | `:core:model:test` | PASS, 86 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (9 + 10 + 14 + 7 + 7 + 10 + 8 + 10 + 11) |
 | `:core:project:test` | PASS, 11 tests, 0 failed, 0 skipped | `core/project/build/test-results/test/*.xml` (7 + 4) |
-| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,519,445 bytes, SHA-256 `28842323bc4cb83001f2da352b6977ff4175aca78b8554042d6633f970d3848c`, versionName 0.9.0, versionCode 10) |
+| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,601,369 bytes, SHA-256 `fb13c26f62bcf17f49d4338e55fcf5b5a5188a86574117f95527d4c6eb653ca2`, versionName 0.10.0, versionCode 11) |
 | Install and launch on device | NOT RUN | No device or emulator with hardware acceleration in this environment. |
 | UI interaction checks (Compose instrumentation) | NOT RUN | Requires device or emulator. |
 | GitHub Actions CI (unit tests + debug APK) | PASS | Run 50995716621 on commit `ed93296` (build 0.4.0); the 0.5.0 commit is checked by the same workflow on push. |
+
+## Changes in 0.10.0 checked by this run
+
+0.10.0 is a UI pass. New `StudioUi.kt` holds the shared pieces: bottom navigation with four tabs
+(Home, AI Studio, Projects, Settings), top bars, gradient buttons, pills, cards, coloured project
+thumbnails and an `AdaptiveGrid`/`AdaptivePage` pair that sets column count and max content width
+from the available space.
+
+- Home: gradient New project hero, quick tools grid (AI Studio, Photo editor, Audio studio, Motion
+graphics, Widescreen video, Templates marked Soon), recent projects grid with thumbnails and
+duration, and a full-screen New project dialog with aspect-ratio cards, name field and Create.
+- Projects: Active/Trash pills, search, adaptive grid of project cards (Open, Rename, Duplicate,
+Delete, Restore, Empty trash).
+- Settings: section cards for AI providers, storage, editor and about; provider cards show status,
+keys, models and actions.
+- AI Studio: mode cards for Script, Captions and Auto edit, provider card, brief form, result card
+and apply card. Two panes side by side at 860 dp and wider.
+- Editor: compact top bar with undo, redo and Export; compact layout is preview, transport,
+timeline, panel, tool dock. At 840 dp and wider the inspector panel sits on the right and the tool
+dock sits under the timeline. Timeline height is capped and scrolls when there are many tracks.
+
+Checked by build only: `:core:model:test` (86 tests) and `:core:project:test` (11 tests) passed;
+`:app:assembleDebug` passes. Not tested: any screen on a device or emulator, phone and tablet
+layout rendering, rotation, bottom-bar navigation and the new dialog. No screenshot or
+instrumentation run was possible in this environment.
 
 ## Changes in 0.9.0 checked by this run
 

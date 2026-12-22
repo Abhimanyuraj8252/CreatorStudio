@@ -4,7 +4,7 @@
 No subscription. No watermark. No upload. No export limits. Every feature is built in the open under
 Apache-2.0.
 
-> **Build status: 0.9.0 (early preview, active development).**
+> **Build status: 0.10.0 (early preview, active development).**
 > The planning engine, project storage, media import pipeline, GPU preview, preview audio and MP4
 > export are written. The editor is **not feature-complete yet**. See
 > [What works today](#what-works-today) and [Roadmap](#roadmap). Android-only code paths are compiled
@@ -45,7 +45,7 @@ This repository implements the specification in `Android_Creator_Studio_Master_I
 
 | Item | Value |
 | --- | --- |
-| Current build | 0.9.0 (versionCode 10), debug APK only |
+| Current build | 0.10.0 (versionCode 11), debug APK only |
 | Package | `studio.creator.app` |
 | Platform | Android 8.0+ (API 26+), target/compile SDK 35 |
 | Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) |
@@ -162,7 +162,7 @@ into the APK but not yet run on a device.
   "Models" loads the live model list from the provider, searches it, and lets you pick a model for
   Default / Script / Captions / Auto edit. A key that returns 401, 403, 408, 429 or 5xx is skipped
   and the next key is tried.
-- AI tools (0.9.0, from 0.8.0): the home "AI tools" tile has three modes. Script writes a script
+- AI Studio (0.10.0, from 0.8.0/0.9.0): the bottom-bar AI Studio tab has three modes. Script writes a script
   from a topic; Captions splits pasted text into short timed caption lines; Auto edit turns a brief
   into `start-end | text` beats and cuts video clips at the beat boundaries. Each mode shows the
   provider and model picked for it, uses the same next-key failover, and shows the reply with Copy

@@ -18,9 +18,7 @@ fun StudioApp(viewModel: StudioViewModel = viewModel()) {
     val editor by viewModel.editor.collectAsStateWithLifecycle()
     val projects by viewModel.projects.collectAsStateWithLifecycle()
     val trash by viewModel.trash.collectAsStateWithLifecycle()
-    var showProjects by rememberSaveable { mutableStateOf(false) }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
-    var showAiScript by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -31,43 +29,38 @@ fun StudioApp(viewModel: StudioViewModel = viewModel()) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    BackHandler(enabled = editor != null || showProjects || showSettings || showAiScript) {
+    BackHandler(enabled = editor != null || tab != MainTab.HOME) {
         when {
             editor != null -> viewModel.closeEditor()
-            showProjects -> showProjects = false
-            showSettings -> showSettings = false
-            else -> showAiScript = false
+            else -> tab = MainTab.HOME
         }
     }
 
     val currentEditor = editor
     when {
         currentEditor != null -> EditorScreen(state = currentEditor, viewModel = viewModel)
-        showProjects -> ProjectsScreen(
+        tab == MainTab.PROJECTS -> ProjectsScreen(
             projects = projects,
             trash = trash,
             viewModel = viewModel,
-            onBack = { showProjects = false },
+            onNavigate = { tab = it },
             onOpen = { id -> viewModel.openProject(id) },
         )
-        showSettings -> SettingsScreen(
+        tab == MainTab.SETTINGS -> SettingsScreen(
             projects = projects,
             trash = trash,
             viewModel = viewModel,
-            onBack = { showSettings = false },
+            onNavigate = { tab = it },
         )
-        showAiScript -> AiToolsScreen(
+        tab == MainTab.AI -> AiToolsScreen(
             viewModel = viewModel,
-            onBack = { showAiScript = false },
-            onSettings = { showSettings = true },
+            onNavigate = { tab = it },
         )
         else -> HomeScreen(
             projects = projects,
             onCreate = { kind, name, canvas -> viewModel.createProject(kind, name, canvas) },
             onOpen = { id -> viewModel.openProject(id) },
-            onShowProjects = { showProjects = true },
-            onSettings = { showSettings = true },
-            onAiScript = { showAiScript = true },
+            onNavigate = { tab = it },
             onDelete = { id -> viewModel.deleteProject(id) },
         )
     }

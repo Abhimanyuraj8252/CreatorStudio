@@ -5,6 +5,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -26,15 +26,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,6 +59,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -73,6 +72,7 @@ import studio.creator.core.model.ClipKind
 import studio.creator.core.model.Micros
 import studio.creator.core.model.TimeMaps
 import studio.creator.core.model.Track
+import studio.creator.core.model.TrackKind
 import studio.creator.core.model.Waveform
 import studio.creator.core.model.formatClock
 import studio.creator.core.model.formatTimecode
@@ -80,6 +80,8 @@ import studio.creator.core.model.formatTimecode
 private val RULER_HEIGHT = 22.dp
 private val TRACK_HEIGHT = 44.dp
 private val TRACK_HEADER_WIDTH = 76.dp
+private val TIMELINE_MAX_HEIGHT = 190.dp
+private val WIDE_EDITOR_MIN_WIDTH = 840.dp
 
 private fun microsToX(micros: Long, pps: Float, density: Float): Float =
     (micros / 1_000_000f) * pps * density
@@ -87,7 +89,6 @@ private fun microsToX(micros: Long, pps: Float, density: Float): Float =
 private fun xToMicros(x: Float, pps: Float, density: Float): Long =
     (x / density / pps * 1_000_000f).toLong()
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(state: EditorUiState, viewModel: StudioViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -104,27 +105,17 @@ fun EditorScreen(state: EditorUiState, viewModel: StudioViewModel) {
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         viewModel.importMedia(uris)
     }
+    val onPickVisual = {
+        visualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+    }
+    val onPickAudio = { audioPicker.launch(arrayOf("audio/*")) }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = { viewModel.closeEditor() }) { Text("← Projects") }
-                Text(
-                    state.project.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                )
-                TextButton(onClick = { viewModel.undo() }, enabled = state.canUndo) { Text("Undo") }
-                TextButton(onClick = { viewModel.redo() }, enabled = state.canRedo) { Text("Redo") }
-            }
+            EditorTopBar(state, viewModel)
             if (state.importing) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(
@@ -134,19 +125,118 @@ fun EditorScreen(state: EditorUiState, viewModel: StudioViewModel) {
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                 )
             }
-            PreviewArea(state, Modifier.weight(1f).fillMaxWidth())
-            TransportRow(state, viewModel)
-            TimelineArea(state, viewModel, Modifier.fillMaxWidth())
-            if (state.panel != EditorPanel.NONE) {
-                PanelCard(state, viewModel, Modifier.fillMaxWidth().heightIn(max = 270.dp))
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val wide = maxWidth >= WIDE_EDITOR_MIN_WIDTH
+                if (wide) {
+                    Row(Modifier.fillMaxSize()) {
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                            PreviewArea(state, Modifier.weight(1f).fillMaxWidth())
+                            TransportRow(state, viewModel)
+                            TimelineArea(state, viewModel, Modifier.fillMaxWidth())
+                            ToolDock(state, viewModel, onPickVisual, onPickAudio)
+                        }
+                        Surface(
+                            modifier = Modifier.width(360.dp).fillMaxHeight(),
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 2.dp,
+                            shadowElevation = 8.dp,
+                        ) {
+                            if (state.panel != EditorPanel.NONE) {
+                                PanelCard(state, viewModel, Modifier.fillMaxSize())
+                            } else {
+                                InspectorHint(state)
+                            }
+                        }
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        PreviewArea(state, Modifier.weight(1f).fillMaxWidth())
+                        TransportRow(state, viewModel)
+                        TimelineArea(state, viewModel, Modifier.fillMaxWidth())
+                        if (state.panel != EditorPanel.NONE) {
+                            PanelCard(state, viewModel, Modifier.fillMaxWidth().heightIn(max = 290.dp))
+                        }
+                        ToolDock(state, viewModel, onPickVisual, onPickAudio)
+                    }
+                }
             }
-            Toolbar(
-                state = state,
-                viewModel = viewModel,
-                onPickVisual = {
-                    visualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                },
-                onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
+        }
+    }
+}
+
+@Composable
+private fun EditorTopBar(state: EditorUiState, viewModel: StudioViewModel) {
+    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 2.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlyphButton("‹", onClick = { viewModel.closeEditor() }, glyphSize = 28, size = 42.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 2.dp)) {
+                Text(
+                    state.project.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${state.project.canvas.width}×${state.project.canvas.height} · ${state.project.canvas.fps.toDisplayString()} fps · ${formatClock(Micros(state.playheadMicros))} / ${formatClock(Micros(state.durationMicros))}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            GlyphButton("↶", onClick = { viewModel.undo() }, enabled = state.canUndo, glyphSize = 20)
+            GlyphButton("↷", onClick = { viewModel.redo() }, enabled = state.canRedo, glyphSize = 20)
+            Spacer(Modifier.width(4.dp))
+            GradientButton(
+                text = if (state.exporting) "Exporting" else "Export",
+                glyph = "↓",
+                onClick = { viewModel.setPanel(EditorPanel.EXPORT) },
+                compact = true,
+                enabled = !state.exporting,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InspectorHint(state: EditorUiState) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+    ) {
+        IconBadge("✎", StudioAccents.Blue, size = 40.dp, glyphSize = 17)
+        Spacer(Modifier.height(10.dp))
+        Text("Inspector", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Tap a clip on the timeline. Then pick a tool below the timeline to change speed, volume, look, text or export.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        val clip = state.selectedClip
+        if (clip != null) {
+            StudioCard(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
+                Text("Selected clip", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(2.dp))
+                Text(clip.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "${clip.kind.name.lowercase().replaceFirstChar { it.uppercase() }} · ${formatClock(Micros(clip.timelineDurationMicros))} on timeline · starts ${formatClock(Micros(clip.timelineStartMicros))}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            Text(
+                "No clip selected.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -169,7 +259,7 @@ private fun PreviewArea(state: EditorUiState, modifier: Modifier) {
             Canvas(
                 Modifier
                     .size(canvasWidth, canvasHeight)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(Color(project.canvas.backgroundArgb)),
             ) {
                 val composite = state.renderedFrame
@@ -233,8 +323,8 @@ private fun PreviewArea(state: EditorUiState, modifier: Modifier) {
                 Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 4.dp)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -260,21 +350,31 @@ private fun PreviewArea(state: EditorUiState, modifier: Modifier) {
 
 @Composable
 private fun TransportRow(state: EditorUiState, viewModel: StudioViewModel) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        TextButton(onClick = { viewModel.stepFrame(-1) }) { Text("◀ Frame") }
-        FilledTonalButton(onClick = { viewModel.togglePlay() }) { Text(if (state.playing) "Pause" else "Play") }
-        TextButton(onClick = { viewModel.stepFrame(1) }) { Text("Frame ▶") }
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 6.dp)) {
-            Text(formatClock(Micros(state.playheadMicros)), style = MaterialTheme.typography.titleMedium)
+    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            GlyphButton("◀", onClick = { viewModel.stepFrame(-1) }, glyphSize = 14)
+            GradientButton(
+                text = if (state.playing) "Pause" else "Play",
+                glyph = if (state.playing) null else "▶",
+                onClick = { viewModel.togglePlay() },
+                compact = true,
+            )
+            GlyphButton("▶", onClick = { viewModel.stepFrame(1) }, glyphSize = 14)
+            Spacer(Modifier.weight(1f))
             Text(
-                "of ${formatClock(Micros(state.durationMicros))}",
+                formatClock(Micros(state.playheadMicros)),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "/ ${formatClock(Micros(state.durationMicros))}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 6.dp),
             )
         }
     }
@@ -284,29 +384,36 @@ private fun TransportRow(state: EditorUiState, viewModel: StudioViewModel) {
 private fun TimelineArea(state: EditorUiState, viewModel: StudioViewModel, modifier: Modifier) {
     var pixelsPerSecond by rememberSaveable { mutableFloatStateOf(70f) }
     val scroll = rememberScrollState()
+    val verticalScroll = rememberScrollState()
     val project = state.project
     val totalSeconds = maxOf(project.durationMicros / 1_000_000f, 8f) + 2f
     val contentWidth: Dp = (totalSeconds * pixelsPerSecond).dp
     val laneHeight = RULER_HEIGHT + TRACK_HEIGHT * project.tracks.size.coerceAtLeast(1)
 
-    Column(modifier.padding(top = 4.dp)) {
+    Column(modifier.padding(top = 2.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Timeline", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            TextButton(onClick = { viewModel.addTrack(studio.creator.core.model.TrackKind.VIDEO) }) { Text("+ Track") }
-            TextButton(onClick = { pixelsPerSecond = (pixelsPerSecond - 15f).coerceAtLeast(20f) }) { Text("−") }
-            TextButton(onClick = { pixelsPerSecond = (pixelsPerSecond + 15f).coerceAtMost(320f) }) { Text("+") }
-            TextButton(onClick = { viewModel.setPlayhead(0L) }) { Text("Start") }
+            Text("Timeline", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1)
+            TextButton(
+                onClick = { viewModel.addTrack(TrackKind.VIDEO) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+            ) { Text("＋ Track", fontSize = 12.sp) }
+            GlyphButton("−", onClick = { pixelsPerSecond = (pixelsPerSecond - 15f).coerceAtLeast(20f) }, size = 34.dp, glyphSize = 18)
+            GlyphButton("＋", onClick = { pixelsPerSecond = (pixelsPerSecond + 15f).coerceAtMost(320f) }, size = 34.dp, glyphSize = 18)
+            TextButton(
+                onClick = { viewModel.setPlayhead(0L) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+            ) { Text("Start", fontSize = 12.sp) }
         }
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(laneHeight)
-                .verticalScroll(rememberScrollState()),
+                .heightIn(max = TIMELINE_MAX_HEIGHT)
+                .verticalScroll(verticalScroll),
         ) {
-            Column(Modifier.width(TRACK_HEADER_WIDTH).fillMaxHeight()) {
+            Column(Modifier.width(TRACK_HEADER_WIDTH).height(laneHeight)) {
                 Spacer(Modifier.height(RULER_HEIGHT))
                 project.tracks.forEach { track ->
                     Box(
@@ -314,8 +421,8 @@ private fun TimelineArea(state: EditorUiState, viewModel: StudioViewModel, modif
                             .fillMaxWidth()
                             .height(TRACK_HEIGHT)
                             .padding(2.dp)
-                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 4.dp),
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 5.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         Text(
@@ -330,7 +437,7 @@ private fun TimelineArea(state: EditorUiState, viewModel: StudioViewModel, modif
             Box(
                 Modifier
                     .weight(1f)
-                    .fillMaxHeight()
+                    .height(laneHeight)
                     .horizontalScroll(scroll),
             ) {
                 Column(Modifier.width(contentWidth)) {
@@ -537,49 +644,75 @@ private fun clipLabel(clip: Clip): String {
 }
 
 @Composable
-private fun Toolbar(
+private fun ToolDock(
     state: EditorUiState,
     viewModel: StudioViewModel,
     onPickVisual: () -> Unit,
     onPickAudio: () -> Unit,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ToolbarButton(
-            if (state.importing) "Importing…" else "Import photo/video",
-            enabled = !state.importing,
-            onClick = onPickVisual,
-        )
-        ToolbarButton("Import audio", enabled = !state.importing, onClick = onPickAudio)
-        ToolbarButton("Split", onClick = { viewModel.splitAtPlayhead() })
-        ToolbarButton("Speed", selected = state.panel == EditorPanel.SPEED, onClick = { viewModel.setPanel(EditorPanel.SPEED) })
-        ToolbarButton("Audio", selected = state.panel == EditorPanel.AUDIO, onClick = { viewModel.setPanel(EditorPanel.AUDIO) })
-        ToolbarButton("Look", selected = state.panel == EditorPanel.LOOK, onClick = { viewModel.setPanel(EditorPanel.LOOK) })
-        ToolbarButton("Text", selected = state.panel == EditorPanel.TEXT, onClick = { viewModel.setPanel(EditorPanel.TEXT) })
-        ToolbarButton("+ Color clip", onClick = { viewModel.addColorClip() })
-        ToolbarButton("Duplicate", enabled = state.selectedClip != null, onClick = { viewModel.duplicateSelected() })
-        ToolbarButton("Delete", enabled = state.selectedClip != null, onClick = { viewModel.deleteSelected() })
-        ToolbarButton("Export plan", selected = state.panel == EditorPanel.EXPORT, onClick = { viewModel.setPanel(EditorPanel.EXPORT) })
+    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 4.dp, shadowElevation = 10.dp) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DockItem("Media", "＋", selected = false, enabled = !state.importing, accent = StudioAccents.Blue, onClick = onPickVisual)
+            DockItem("Audio", "♪", selected = false, enabled = !state.importing, accent = StudioAccents.Cyan, onClick = onPickAudio)
+            DockItem("Split", "✂", selected = false, accent = StudioAccents.Amber, onClick = { viewModel.splitAtPlayhead() })
+            DockItem("Speed", "»", selected = state.panel == EditorPanel.SPEED, accent = StudioAccents.Violet, onClick = { viewModel.setPanel(EditorPanel.SPEED) })
+            DockItem("Volume", "◉", selected = state.panel == EditorPanel.AUDIO, accent = StudioAccents.Teal, onClick = { viewModel.setPanel(EditorPanel.AUDIO) })
+            DockItem("Look", "◐", selected = state.panel == EditorPanel.LOOK, accent = StudioAccents.Rose, onClick = { viewModel.setPanel(EditorPanel.LOOK) })
+            DockItem("Text", "T", selected = state.panel == EditorPanel.TEXT, accent = StudioAccents.Blue, onClick = { viewModel.setPanel(EditorPanel.TEXT) })
+            DockItem("Color", "■", selected = false, accent = StudioAccents.Teal, onClick = { viewModel.addColorClip() })
+            DockItem("Duplicate", "⧉", selected = false, enabled = state.selectedClip != null, accent = StudioAccents.Violet, onClick = { viewModel.duplicateSelected() })
+            DockItem("Delete", "✕", selected = false, enabled = state.selectedClip != null, accent = StudioAccents.Rose, onClick = { viewModel.deleteSelected() })
+            DockItem("Export", "↓", selected = state.panel == EditorPanel.EXPORT, accent = StudioAccents.Blue, onClick = { viewModel.setPanel(EditorPanel.EXPORT) })
+        }
     }
 }
 
 @Composable
-private fun ToolbarButton(
+private fun DockItem(
     label: String,
-    selected: Boolean = false,
+    glyph: String,
+    selected: Boolean,
     enabled: Boolean = true,
+    accent: Color = StudioAccents.Blue,
     onClick: () -> Unit,
 ) {
-    val padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-    if (selected) {
-        Button(onClick = onClick, enabled = enabled, contentPadding = padding) { Text(label) }
-    } else {
-        FilledTonalButton(onClick = onClick, enabled = enabled, contentPadding = padding) { Text(label) }
+    Column(
+        Modifier
+            .width(62.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                RoundedCornerShape(14.dp),
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        IconBadge(
+            glyph,
+            if (enabled) accent else accent.copy(alpha = 0.4f),
+            size = 32.dp,
+            glyphSize = 13,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            label,
+            fontSize = 10.sp,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = when {
+                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                selected -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
     }
 }

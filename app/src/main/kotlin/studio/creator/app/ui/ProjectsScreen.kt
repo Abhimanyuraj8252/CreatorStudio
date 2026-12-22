@@ -1,26 +1,26 @@
 package studio.creator.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,21 +28,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import studio.creator.core.model.formatClock
+import androidx.compose.ui.unit.sp
 import studio.creator.core.model.Micros
+import studio.creator.core.model.formatClock
 import studio.creator.core.project.ProjectSummary
 
 private enum class ProjectsTab { ACTIVE, TRASH }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectsScreen(
     projects: List<ProjectSummary>,
     trash: List<ProjectSummary>,
     viewModel: StudioViewModel,
-    onBack: () -> Unit,
+    onNavigate: (MainTab) -> Unit,
     onOpen: (String) -> Unit,
 ) {
     var tab by remember { mutableStateOf(ProjectsTab.ACTIVE) }
@@ -56,81 +58,98 @@ fun ProjectsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Projects") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("← Home") } },
+            StudioTopBar(
+                title = "Projects",
+                subtitle = "${projects.size} active · ${trash.size} in trash",
+                navigation = {
+                    Box(Modifier.padding(start = 12.dp)) {
+                        IconBadge("▤", StudioAccents.Teal, size = 34.dp, glyphSize = 15)
+                    }
+                },
+                actions = { Spacer(Modifier.width(8.dp)) },
             )
         },
+        bottomBar = { StudioBottomBar(MainTab.PROJECTS, onNavigate) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (tab == ProjectsTab.ACTIVE) {
-                    Button(onClick = { tab = ProjectsTab.ACTIVE }) { Text("Active (${projects.size})") }
-                } else {
-                    TextButton(onClick = { tab = ProjectsTab.ACTIVE }) { Text("Active (${projects.size})") }
-                }
-                if (tab == ProjectsTab.TRASH) {
-                    Button(onClick = { tab = ProjectsTab.TRASH }) { Text("Trash (${trash.size})") }
-                } else {
-                    TextButton(onClick = { tab = ProjectsTab.TRASH }) { Text("Trash (${trash.size})") }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text("Search projects") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-
-            if (tab == ProjectsTab.TRASH && trash.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { viewModel.emptyTrash() }) { Text("Empty trash") }
-                }
-            }
-
-            if (filtered.isEmpty()) {
-                Spacer(Modifier.height(24.dp))
-                Text(
-                    if (tab == ProjectsTab.ACTIVE) "No projects match." else "Trash is empty.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-                    items(filtered, key = { it.id }) { summary ->
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        ) {
-                            Column(Modifier.padding(12.dp)) {
-                                ProjectCard(summary = summary, onClick = {
-                                    if (tab == ProjectsTab.ACTIVE) onOpen(summary.id)
-                                })
-                                Text(
-                                    "Duration ${formatClock(Micros(summary.durationMicros))} · ${summary.sizeBytes / 1024} KB · modified ${formatModified(summary.modifiedAtEpochMs)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (tab == ProjectsTab.ACTIVE) {
-                                        TextButton(onClick = { onOpen(summary.id) }) { Text("Open") }
-                                        TextButton(onClick = {
-                                            renameTarget = summary
-                                            renameText = summary.name
-                                        }) { Text("Rename") }
-                                        TextButton(onClick = { viewModel.duplicateProject(summary.id) }) { Text("Duplicate") }
-                                        TextButton(onClick = { deleteTarget = summary }) { Text("Delete") }
-                                    } else {
-                                        TextButton(onClick = { viewModel.restoreProject(summary.id) }) { Text("Restore") }
-                                    }
-                                }
-                            }
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            AdaptivePage(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StudioPill("Active (${projects.size})", selected = tab == ProjectsTab.ACTIVE, onClick = { tab = ProjectsTab.ACTIVE })
+                        StudioPill("Trash (${trash.size})", selected = tab == ProjectsTab.TRASH, onClick = { tab = ProjectsTab.TRASH })
+                        Spacer(Modifier.weight(1f))
+                        if (tab == ProjectsTab.TRASH && trash.isNotEmpty()) {
+                            TextButton(onClick = { viewModel.emptyTrash() }) { Text("Empty trash") }
                         }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { Text("Search projects") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            if (filtered.isEmpty()) {
+                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.TopCenter) {
+                    StudioCard(modifier = Modifier.padding(top = 16.dp)) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconBadge(
+                                if (tab == ProjectsTab.ACTIVE) "▤" else "✕",
+                                StudioAccents.Teal,
+                                size = 46.dp,
+                                glyphSize = 20,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                when {
+                                    query.isNotBlank() -> "No project matches \"${query.trim()}\"."
+                                    tab == ProjectsTab.ACTIVE -> "No projects yet"
+                                    else -> "Trash is empty"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                if (tab == ProjectsTab.ACTIVE) "Create a project from Home. It shows up here with its clips and size."
+                                else "Deleted projects show up here until you empty the trash.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 270.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(filtered, key = { it.id }) { summary ->
+                        ProjectGridCard(
+                            summary = summary,
+                            inTrash = tab == ProjectsTab.TRASH,
+                            onOpen = { onOpen(summary.id) },
+                            onRestore = { viewModel.restoreProject(summary.id) },
+                            onRename = {
+                                renameTarget = summary
+                                renameText = summary.name
+                            },
+                            onDuplicate = { viewModel.duplicateProject(summary.id) },
+                            onDelete = { deleteTarget = summary },
+                        )
                     }
                 }
             }
@@ -175,5 +194,63 @@ fun ProjectsScreen(
             },
             dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun ProjectGridCard(
+    summary: ProjectSummary,
+    inTrash: Boolean,
+    onOpen: () -> Unit,
+    onRestore: () -> Unit,
+    onRename: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    StudioCard(onClick = if (inTrash) null else onOpen, contentPadding = PaddingValues(10.dp)) {
+        ProjectThumb(summary)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            summary.name,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "${summary.clipCount} clips · ${formatClock(Micros(summary.durationMicros))} · ${summary.sizeBytes / 1024} KB · modified ${formatModified(summary.modifiedAtEpochMs)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(6.dp))
+        if (inTrash) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GradientButton(
+                    text = "Restore",
+                    glyph = "↺",
+                    onClick = onRestore,
+                    compact = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                GradientButton("Open", onClick = onOpen, compact = true, glyph = "▶")
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onRename, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("Rename", fontSize = 12.sp)
+                }
+                TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("Delete", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDuplicate, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("Duplicate", fontSize = 12.sp)
+                }
+            }
+        }
     }
 }

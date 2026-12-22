@@ -1,6 +1,6 @@
 # Implementation status
 
-Build 0.9.0 (foundation + media import + GPU preview, preview audio with volume and fades, colour looks for photos and videos, MP4 export encoder, a home screen with canvas picker, tools and Settings, AI provider setup with live model list, search and next-key retry, and the AI tools: script, captions and auto edit, which call the chosen provider and model and apply the result to a project). Status values follow the specification:
+Build 0.10.0 (foundation + media import + GPU preview, preview audio with volume and fades, colour looks for photos and videos, MP4 export encoder, AI provider setup with live model list, search and next-key retry, the AI tools script, captions and auto edit, and a responsive UI pass across Home, Projects, Settings, AI Studio and the editor). Status values follow the specification:
 Not started / In progress / Implemented-untested / Verified / Hardware or provider gated / Blocked with evidence.
 
 "Verified" means a test ran in this environment and passed. Nothing is marked Verified without a
@@ -46,7 +46,7 @@ environment, so they are "Implemented-untested".
 | Asset store, catalogs, downloads | D | Not started | |
 | Plugin SDK and registry | G | Not started | |
 | Templates, project archive `.cstudio`, interchange | Q | Not started | Backup envelope exists as a base. |
-| UI polish: dark/light/system theme, localization, accessibility | U | In progress | Dark and light Material 3 themes exist with original palette. Strings are hardcoded English; Hindi and accessibility passes not started. |
+| UI polish: dark/light/system theme, localization, accessibility | U | In progress | 0.10.0: dark and light Material 3 themes; shared `StudioUi.kt` kit with bottom navigation (Home, AI Studio, Projects, Settings), gradient hero, quick-tools grid, project thumbnails, adaptive grids and max-width pages for tablets. Home, Projects, Settings, AI Studio and Editor screens use the new kit; the editor switches to a two-pane layout with a right-side inspector at 840 dp and wider; AI Studio switches to two panes at 860 dp and wider. Phone and tablet layouts compile only, not viewed on a device. Strings are hardcoded English; Hindi and accessibility passes not started. Editor panels (speed, audio, look, text, export) keep their previous form layout inside the new container. |
 | CI and release workflows | Section 21 | Verified (GitHub Actions) | `ci.yml` ran green on GitHub Actions (run 50995716621): unit tests, debug APK build, test reports and APK artifact. `release.yml` runs on every push to `main` (rolling `latest-debug` pre-release with generated changelog and APK) and on `v*` tags (normal release). |
 | Signed release APK | Section 21 | Blocked | GitHub Releases work with the debug APK; a signed release APK still needs a signing key held by the owner. |
 
