@@ -1,0 +1,96 @@
+# Test report
+
+Date: 22 December 2026 (build 0.4.0; also 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
+Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 8.7.3, Kotlin 2.0.21.
+
+## Commands run
+
+```bash
+./gradlew :core:model:test :core:project:test
+./gradlew :app:assembleDebug
+```
+
+## Results
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| `:core:model:test` | PASS, 46 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (7 + 10 + 8 + 10 + 11) |
+| `:core:project:test` | PASS, 11 tests, 0 failed, 0 skipped | `core/project/build/test-results/test/*.xml` (7 + 4) |
+| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,535,500 bytes, SHA-256 `70bb29decb4a4b4413cde9c079c568abc28b21cf61e5ee8c472931025d88fdd2`, versionName 0.4.0, versionCode 5) |
+| Install and launch on device | NOT RUN | No device or emulator with hardware acceleration in this environment. |
+| UI interaction checks (Compose instrumentation) | NOT RUN | Requires device or emulator. |
+
+## Changes in 0.4.0 checked by this run
+
+0.4.0 adds clip audio gain and linear fades, plus a memory-safety pass on the preview and export
+paths.
+
+A review pass over the 0.4.0 code fixed the following before this run: the fresh GPU composite was
+being recycled right after it was handed to the UI state (it is now owned by the state and only
+recycled when it never reaches the screen); PCM frame conversions and the fade-length check were
+made overflow-safe for very large values; the fade-length test now includes `Long.MAX_VALUE` cases.
+
+Checked by unit tests: `TimelineOps.setClipAudio` validation (volume range −60..+24 dB, non-finite
+values, negative fades, fades longer than the clip including overflow cases, missing clip), one-step
+undo/redo through `EditorCommand.SetClipAudio`, split keeping only the outer fade on each part, and
+the `AudioMath.fadeGain` linear envelope (rise, fall, overlap, out-of-range frames, zero-length clip).
+
+Checked by compile and APK build only: Audio panel and `StudioViewModel.applyClipAudio`; fade envelope
+applied in `PcmMixer` for preview and export; preview source bitmaps recycled after GPU composition
+and the displayed composite kept alive; export image/video decode capped at 4096 px with an
+access-ordered 96 MB bitmap cache; `PcmMixer` closing already-opened readers when a later file fails
+to open; `PreviewAudioPlayer` closing the mixer even when track start fails.
+
+## Covered by unit tests
+
+- `RenderAndEncodeTest` (8): frame planner layers with opacity keyframes, source time mapping through
+  2x speed, disabled clips excluded; centre-crop UV for portrait, landscape and equal aspect (no
+  crop); export frame count and PTS at 30 fps and 30000/1001 fps; PCM sample schedule rounding up and
+  AAC 1024-sample padding; audio planner skips silent images and disabled clips, respects mute and
+  solo; export settings validation; decibel-to-gain, interpolated PCM16 frame reading and (new in
+  0.4.0) the linear fade envelope.
+- `TimelineAndHistoryTest` (11): seamless split with source continuity; split rejection outside the
+  clip; speed change recalculates timeline duration; stretch is the inverse operation; hold keeps
+  duration; undo/redo restores exact revisions; failed command leaves history unchanged; duplicate and
+  remove; text track creation; rename validation; (new in 0.4.0) clip audio validation with one-step
+  undo, and split keeping the fade-in on the left part and fade-out on the right part.
+- `MediaAndWaveformTest` (10, added in 0.2.0): importing video adds the asset and a clip with the
+  probed duration; still images use an explicit or default 5 s duration; audio creates an audio track
+  and is rejected on a video track; the same SHA-256 reuses the existing asset but still adds a clip;
+  missing duration and path clashes are rejected; unsafe asset ids and relative paths are rejected;
+  import undo/redo restores asset and clip together; rotated assets swap oriented dimensions; PCM16
+  peak buckets; resampling keeps the maximum peak per bucket.
+- `SpeedAndTimeTest` (10): exact parsing of 2.652, 0.317, 1.005 and fractions; rejection of negative,
+  text, NaN, Infinity and zero denominator; constant, slow-motion, reverse, hold and ramp source
+  mapping; 1-hour drift at 1.005x stays within 1 microsecond; stretch rate reduces to 3/1; clock and
+  timecode formatting.
+- `KeyframesAndExportTest` (7): linear and hold interpolation; 13 eased curves hit exact endpoints;
+  keyframe replace and ordering; clip-local animated property; export size examples from the spec
+  (10 min at 2 Mbps + 128 kbps = 159.6 MB, 1 hour = 957.6 MB) with overhead; target-size bitrate
+  calculation and impossible-target rejection; smart bitrate scales with resolution, fps and codec.
+- `ProjectRepositoryTest` (7): JSON round trip with 2.652x speed and Hindi text; corrupt primary file
+  falls back to `.bak`; autosave recovery after simulated crash; list, duplicate, trash, restore;
+  backup envelope checksum rejects tampering; unknown future fields ignored and unsafe project IDs
+  rejected; schema v1 JSON markers and emoji/Unicode round trip.
+- `ProjectAssetStorageTest` (4): asset paths stay inside the project asset directory and traversal is
+  rejected; duplicate copies asset files; trash moves assets away and restore brings them back; purge
+  deletes trashed assets; asset metadata round-trips in JSON.
+
+## Earlier test bugs fixed (0.1.0 run)
+
+The first run failed 8 tests. Cause: wrong test expectations in 4 cases, plus 2 real defects that the
+tests caught: `rateToFit` did not reduce the fraction, and hour formatting in `formatClock` missed the
+leading zero. Both defects are fixed.
+
+## Not covered
+
+Android-only code (content URI copy in `ProjectMediaImporter`, `MediaProbe`, `FrameExtractor`,
+`WaveformExtractor` MediaCodec loop, `PreviewFrameLoader`, Compose file pickers, `GlCompositor`,
+`GlPreviewCompositor`, `TextRasterizer`, `Mp4Exporter`, `MuxSink`, `PcmDecoder`, `PcmMixer`,
+`PreviewAudioPlayer`, `VideoFrameReader`, `ExportDestination`, the Audio panel and its view-model
+wiring) is compiled into the debug APK but was not executed: there is no device or emulator with
+hardware acceleration. No device run of the GL compositor, encoder round-trip, MediaStore publish,
+cancellation, audio preview playback, A/V sync, process-death, low-storage, memory/leak profiling,
+performance or accessibility tests exists yet. `Mp4Exporter`, the GL compositor, the fade/volume
+mixer and preview playback need a first device run before their status rows move from
+Implemented-untested to Verified.
