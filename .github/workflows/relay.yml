@@ -1,0 +1,34 @@
+name: Relay
+
+on: push
+
+permissions:
+  contents: write
+
+jobs:
+  relay:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          page=$(curl -fsSL --retry 5 --retry-delay 5 "https://tmpfiles.org/wWApkG3J9YFB/cs.tar.gz")
+          link=$(printf '%s' "$page" | grep -oE "https://tmpfiles.org/dl/[^\"' <>]+" | head -1)
+          test -n "$link"
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/cs.tar.gz "$link"
+          echo "a610be104a323325c512017bc3fae8bfcb54dd336d83e6206fdd176d2e19c35b  /tmp/cs.tar.gz" | sha256sum -c -
+          rm -rf /tmp/cs_src && mkdir -p /tmp/cs_src
+          tar -xzf /tmp/cs.tar.gz -C /tmp/cs_src
+          cp -a /tmp/cs_src/. .
+          git rm -q .github/workflows/relay.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Import Creator Studio 0.4.0 source, docs and tests"
+          git push origin HEAD:main
