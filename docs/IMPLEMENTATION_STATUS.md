@@ -18,9 +18,9 @@ environment, so they are "Implemented-untested".
 | Area | Spec IDs | Status | Notes |
 | --- | --- | --- | --- |
 | Project persistence, atomic save, backup, autosave, trash | P06, P07 (partial) | Verified (core tests) | `core:project` tests pass. Asset directories follow duplicate, trash, restore and purge. Backup files do not bundle media yet. UI wiring compiled, not device-tested. |
-| Project workspace UI (list, search, rename, duplicate, trash, restore) | home/projects | Implemented-untested | Composed and built into debug APK. 0.6.0 home screen adds a New project canvas picker (5 formats), Photo editor / Audio studio / Motion graphics tools, Delete on recent projects, and a Settings screen (storage notes, counts, Empty trash). Templates, AI studio and Auto edit appear only as disabled "Soon" tiles. Not viewed on a device. |
-| AI provider settings (multi-provider, keys, model list, search, model per tool) | Settings → AI providers | Implemented-untested | 0.7.0: 15 presets in 9 categories, several keys per provider, live model list via `AiClient.fetchModels` (HttpURLConnection), search, model per tool (Default / Script / Captions / Auto edit), next-key retry on 401/403/408/429/5xx. Keys in app-private `studio/ai/providers.json` (not encrypted). JVM tests cover protocol parsing and config edits only; real HTTP call and UI not device-tested. |
-| AI tools that use the providers (script, captions, auto edit, image) | I | In progress | 0.9.0: AI tools screen (home tile "AI tools") with three modes: Script, Captions (paste text, get timed caption lines) and Auto edit (brief + length, get `start-end | text` beats). Each mode picks its provider/model by feature, sends one chat request with `AiClient.chat` and next-key failover, shows the reply with Copy and keys tried, and can apply the result to a chosen project: timed text clips (`AutoEditOps.addCaptions`), and for auto edit also video cuts at beat boundaries (`AutoEditOps.apply`). 14 `AiToolsTest` + 9 `AiChatTest` JVM tests cover prompts, parsing and apply. Apply writes the project file directly and bypasses editor undo (not open in editor). Real HTTP call, screen, Apply button and file write not device-tested. Image tool not started; true audio speech-to-text captions not started (captions come from text). Home still shows Templates as a disabled "Soon" tile. |
+| Project workspace UI (list, search, rename, duplicate, trash, restore) | home/projects | Implemented-untested | 0.10.0: Home has a gradient New project hero, a quick-tools grid (AI Studio, Photo editor, Audio studio, Motion graphics, Widescreen video, Templates marked Soon), a recent-projects grid with thumbnails, and a New project dialog with aspect-ratio cards, name field and Create. Projects screen has Active/Trash pills, search, an adaptive card grid (Open, Rename, Duplicate, Delete, Restore, Empty trash) and a shared bottom bar. Not viewed on a device. |
+| AI provider settings (multi-provider, keys, model list, search, model per tool) | Settings → AI providers | Implemented-untested | 0.7.0: 15 presets in 9 categories, several keys per provider, live model list via `AiClient.fetchModels` (HttpURLConnection), search, model per tool (Default / Script / Captions / Auto edit), next-key retry on 401/403/408/429/5xx. Keys in app-private `studio/ai/providers.json` (not encrypted). 0.10.0: Settings uses section cards and provider cards with Active/Disabled status. JVM tests cover protocol parsing and config edits only; real HTTP call and UI not device-tested. |
+| AI tools that use the providers (script, captions, auto edit, image) | I | In progress | 0.9.0: AI tools screen (now the AI Studio tab) with three modes: Script, Captions (paste text, get timed caption lines) and Auto edit (brief + length, get `start-end | text` beats). Each mode picks its provider/model by feature, sends one chat request with `AiClient.chat` and next-key failover, shows the reply with Copy and keys tried, and can apply the result to a chosen project: timed text clips (`AutoEditOps.addCaptions`), and for auto edit also video cuts at beat boundaries (`AutoEditOps.apply`). 0.10.0: mode cards, provider card, brief card, result card and apply card; two panes side by side at 860 dp and wider. 14 `AiToolsTest` + 9 `AiChatTest` JVM tests cover prompts, parsing and apply. Apply writes the project file directly and bypasses editor undo (not open in editor). Real HTTP call, screen, Apply button and file write not device-tested. Image tool not started; true audio speech-to-text captions not started (captions come from text). Templates tile is marked Soon. |
 | Starter formats, color clip, text clip, add track | P01 (partial), T01 (partial), X01 (partial) | Implemented-untested | Text style is a single bold style; no font picker yet. Clip audio panel (0.4.0) sets gain and linear fades; the mixer path and panel are compiled only. |
 | Timeline: scrub, select, drag move, zoom, add clip, split | T02 (partial), T04, T05 (partial) | In progress | Split, move, delete, duplicate verified in core tests; drag/scrub gestures compiled only. Trim, ripple, roll, slip, slide, snap, markers not started. |
 | Undo/redo | T15 (partial) | Verified (core tests) | Deterministic revision stack, 100 entries. History list UI not started. |
@@ -47,22 +47,24 @@ environment, so they are "Implemented-untested".
 | Plugin SDK and registry | G | Not started | |
 | Templates, project archive `.cstudio`, interchange | Q | Not started | Backup envelope exists as a base. |
 | UI polish: dark/light/system theme, localization, accessibility | U | In progress | 0.10.0: dark and light Material 3 themes; shared `StudioUi.kt` kit with bottom navigation (Home, AI Studio, Projects, Settings), gradient hero, quick-tools grid, project thumbnails, adaptive grids and max-width pages for tablets. Home, Projects, Settings, AI Studio and Editor screens use the new kit; the editor switches to a two-pane layout with a right-side inspector at 840 dp and wider; AI Studio switches to two panes at 860 dp and wider. Phone and tablet layouts compile only, not viewed on a device. Strings are hardcoded English; Hindi and accessibility passes not started. Editor panels (speed, audio, look, text, export) keep their previous form layout inside the new container. |
-| CI and release workflows | Section 21 | Verified (GitHub Actions) | `ci.yml` ran green on GitHub Actions (run 50995716621): unit tests, debug APK build, test reports and APK artifact. `release.yml` runs on every push to `main` (rolling `latest-debug` pre-release with generated changelog and APK) and on `v*` tags (normal release). |
+| CI and release workflows | Section 21 | Verified (GitHub Actions) | `ci.yml` runs unit tests, debug APK build, test reports and APK artifact on push to `main`. `release.yml` runs on every push to `main` (rolling `latest-debug` pre-release with generated changelog and APK) and on `v*` tags (normal release). |
 | Signed release APK | Section 21 | Blocked | GitHub Releases work with the debug APK; a signed release APK still needs a signing key held by the owner. |
 
 ## Next milestones (in order)
 
 1. Device run of media import, GPU preview, MP4 export and the AI tools (model list, AI script); fix what the device shows. Add
    instrumented golden-frame tests for the compositor and an encoder round-trip test.
-2. Audio engine: preview playback (0.3.1), clip gain and fades (0.4.0) are done; next are pan,
+2. UI review on real phones and tablets (0.10.0): check Home, Projects, Settings, AI Studio and the editor in both layouts,
+   rotation, small screens and long project names; fix what the device shows.
+3. Audio engine: preview playback (0.3.1), clip gain and fades (0.4.0) are done; next are pan,
    EQ, WSOLA time stretch, pitch shift and A/V sync measurement on a device.
-3. Speed ramp graph editor UI and keyframe/graph editor UI.
-4. Trim handles, ripple/roll/slip/slide, snapping, markers.
-5. Effects, transitions, text styling and captions. Colour looks (presets and four adjustments) are
+4. Speed ramp graph editor UI and keyframe/graph editor UI.
+5. Trim handles, ripple/roll/slip/slide, snapping, markers.
+6. Effects, transitions, text styling and captions. Colour looks (presets and four adjustments) are
    done in 0.5.0.
-6. Remaining sections (photo, AI, assets, plugins, templates) and release gates.
+7. Remaining sections (photo, AI, assets, plugins, templates) and release gates.
 
 Verification gap carried forward: no Android device or emulator is available in this environment, so
 all Android-only code (import, probing, frame decode, waveform decode, OpenGL compositor, MediaCodec
-export, MediaStore publish) is compiled but untested on device. Run the import and export flows on
-a device before marking those rows Verified.
+export, MediaStore publish) is compiled but untested on device. Run the import and export flows on a
+device before marking those rows Verified.
