@@ -1,0 +1,35 @@
+name: Relay
+
+on: push
+
+permissions:
+  contents: write
+
+jobs:
+  relay:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cs_relay
+          page=$(curl -fsSL --retry 5 --retry-delay 5 "https://tmpfiles.org/wHACk486LVpz/cs_src_0110.tar.gz")
+          link=$(printf '%s' "$page" | grep -oE "https://tmpfiles.org/dl/[^\"' <>]+" | head -1)
+          test -n "$link"
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/cs_relay/src.tar.gz "$link"
+          echo "938dd69ae6ebd3dbe9f97454fd1d022a0a35474874f390260e4cd2ba3c2421ca  /tmp/cs_relay/src.tar.gz" | sha256sum -c -
+          rm -rf /tmp/cs_src && mkdir -p /tmp/cs_src
+          tar -xzf /tmp/cs_relay/src.tar.gz -C /tmp/cs_src
+          cp -a /tmp/cs_src/. "$GITHUB_WORKSPACE/"
+          git rm -q .github/workflows/relay.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Apply 0.11.0 source: media-first start, aspect ratio, fast import, provider dialog"
+          git push origin HEAD:main
