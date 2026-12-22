@@ -121,7 +121,7 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                "Build 0.4.0: project storage, timeline editing, exact speed and time mapping, keyframes, media import with probing, waveforms and thumbnails, GPU preview compositing with audio playback, clip volume and fades, and MP4 export with H.264/H.265 and AAC audio. Trimming handles, effects and more audio tools are next milestones.",
+                "Build 0.5.0: project storage, timeline editing, exact speed and time mapping, keyframes, media import with probing, waveforms and thumbnails, GPU preview compositing with audio playback, clip volume and fades, colour looks for photos and videos, and MP4 export with H.264/H.265 and AAC audio. Trimming handles, transitions and more audio tools are next milestones.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

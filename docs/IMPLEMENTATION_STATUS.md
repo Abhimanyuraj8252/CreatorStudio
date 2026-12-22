@@ -1,6 +1,6 @@
 # Implementation status
 
-Build 0.4.0 (foundation + media import + GPU preview, preview audio with volume and fades, and MP4 export encoder). Status values follow the specification:
+Build 0.5.0 (foundation + media import + GPU preview, preview audio with volume and fades, colour looks for photos and videos, and MP4 export encoder). Status values follow the specification:
 Not started / In progress / Implemented-untested / Verified / Hardware or provider gated / Blocked with evidence.
 
 "Verified" means a test ran in this environment and passed. Nothing is marked Verified without a
@@ -36,7 +36,8 @@ environment, so they are "Implemented-untested".
 | Preview frames for imported video and images | Section 04 (partial) | Implemented-untested | `PreviewFrameLoader` decodes frames at the mapped source time on one background thread and reuses one `VideoFrameReader` per file. `GlPreviewCompositor` composites all visible layers on the GPU into a 720 px frame, including text-only and color-only timelines; Compose canvas fallback when OpenGL is not usable. In 0.4.0 decoded source bitmaps are recycled right after GPU composition (the top frame is kept only for the Compose fallback), so playback does not pile up un-freed bitmaps. |
 | Preview audio playback | Section 04, A01 (partial) | Implemented-untested | Pressing Play decodes needed audio assets once to cached PCM files (`PcmDecoder`), then `PreviewAudioPlayer` streams the 48 kHz stereo float mix through `AudioTrack` using the same `PcmMixer` and `TimeMaps` mapping as export (gain, fades, speed, reverse, hold). Sound starts at the current playhead after decode. Playback stops on pause, seek, edit and timeline end. Not run on a device; no A/V drift measurement; audio is not pitch-preserved yet. |
 | GPU compositor, preview/export render graph | Section 04 | Implemented-untested | `FramePlanner` + `FrameGeometry.centerCropUv` unit tested on the JVM. `GlCompositor` (OpenGL ES 3: textured/solid quad shader, centre-crop, alpha blending, off-screen FBO readback and Surface output) compiled only. Text is rasterized to a texture; effects, transitions and transforms are not started. |
-| Transitions, effects, color, LUT, scopes | V, E, C | Not started | |
+| Colour looks and filters | C (partial) | Verified (core tests) / Implemented-untested (GPU + UI) | `LookPreset` (None, Vivid, Warm, Cool, Mono, Film, Fade) plus brightness, contrast, saturation and warmth on `Clip`; `ColorLooks.resolve` turns them into shader values; `GlCompositor` applies channel gain, contrast, brightness and luminance saturation for preview and export; one validated undoable command `SetClipLook`; Look panel with chips and sliders. Compose fallback preview ignores the grade. LUTs, curves and scopes not started. |
+| Transitions, effects, LUT, scopes | V, E (partial) | Not started | Colour looks above are the first colour feature; transitions, motion effects, LUTs and scopes are not started. |
 | Audio editor, mixer, DSP, sound library | A | In progress | Mixdown and preview playback exist: PCM16/float decode per asset (unsupported PCM packings are rejected), 48 kHz stereo float mix with clip gain (−60..+24 dB) and linear fade-in/fade-out envelope, exact TimeMaps speed/reverse/hold lookup, block-cached PCM reads, AAC-LC encode, and `AudioTrack` preview playback. The Audio panel edits gain and fades as one validated, undoable command (`SetClipAudio`); splitting a clip keeps the outer fades. PCM readers are closed if a later file fails to open. No pitch-preserving stretch, pan, EQ, compressor, waveform editing or sound library yet. |
 | Photo editor | F | Not started | |
 | AI workspace, ASR, providers, model packs | I | Not started | |
@@ -44,8 +45,8 @@ environment, so they are "Implemented-untested".
 | Plugin SDK and registry | G | Not started | |
 | Templates, project archive `.cstudio`, interchange | Q | Not started | Backup envelope exists as a base. |
 | UI polish: dark/light/system theme, localization, accessibility | U | In progress | Dark and light Material 3 themes exist with original palette. Strings are hardcoded English; Hindi and accessibility passes not started. |
-| CI workflow | Section 21 | Implemented-untested | `.github/workflows/ci.yml` written; not run on GitHub. |
-| Signed release APK, GitHub Releases | Section 21 | Blocked | No GitHub credentials, signing key or device access in this environment. |
+| CI and release workflows | Section 21 | Verified (GitHub Actions) | `ci.yml` ran green on GitHub Actions (run 50995716621): unit tests, debug APK build, test reports and APK artifact. `release.yml` runs on every push to `main` (rolling `latest-debug` pre-release with generated changelog and APK) and on `v*` tags (normal release). |
+| Signed release APK | Section 21 | Blocked | GitHub Releases work with the debug APK; a signed release APK still needs a signing key held by the owner. |
 
 ## Next milestones (in order)
 
@@ -55,7 +56,8 @@ environment, so they are "Implemented-untested".
    EQ, WSOLA time stretch, pitch shift and A/V sync measurement on a device.
 3. Speed ramp graph editor UI and keyframe/graph editor UI.
 4. Trim handles, ripple/roll/slip/slide, snapping, markers.
-5. Effects, transitions, color, text styling and captions.
+5. Effects, transitions, text styling and captions. Colour looks (presets and four adjustments) are
+   done in 0.5.0.
 6. Remaining sections (photo, AI, assets, plugins, templates) and release gates.
 
 Verification gap carried forward: no Android device or emulator is available in this environment, so

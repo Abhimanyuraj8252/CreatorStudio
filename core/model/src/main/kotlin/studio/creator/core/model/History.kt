@@ -93,6 +93,20 @@ sealed interface EditorCommand {
     }
 
     @Serializable
+    data class SetClipLook(
+        val clipId: String,
+        val preset: LookPreset,
+        val brightness: Float = 0f,
+        val contrast: Float = 1f,
+        val saturation: Float = 1f,
+        val warmth: Float = 0f,
+    ) : EditorCommand {
+        override val label: String get() = "Clip look"
+        override fun apply(project: Project): OpResult =
+            TimelineOps.setClipLook(project, clipId, preset, brightness, contrast, saturation, warmth)
+    }
+
+    @Serializable
     data class SetKeyframe(val clipId: String, val property: String, val keyframe: Keyframe) : EditorCommand {
         override val label: String get() = "Set keyframe"
         override fun apply(project: Project): OpResult = TimelineOps.setKeyframe(project, clipId, property, keyframe)

@@ -560,6 +560,7 @@ private fun Toolbar(
         ToolbarButton("Split", onClick = { viewModel.splitAtPlayhead() })
         ToolbarButton("Speed", selected = state.panel == EditorPanel.SPEED, onClick = { viewModel.setPanel(EditorPanel.SPEED) })
         ToolbarButton("Audio", selected = state.panel == EditorPanel.AUDIO, onClick = { viewModel.setPanel(EditorPanel.AUDIO) })
+        ToolbarButton("Look", selected = state.panel == EditorPanel.LOOK, onClick = { viewModel.setPanel(EditorPanel.LOOK) })
         ToolbarButton("Text", selected = state.panel == EditorPanel.TEXT, onClick = { viewModel.setPanel(EditorPanel.TEXT) })
         ToolbarButton("+ Color clip", onClick = { viewModel.addColorClip() })
         ToolbarButton("Duplicate", enabled = state.selectedClip != null, onClick = { viewModel.duplicateSelected() })

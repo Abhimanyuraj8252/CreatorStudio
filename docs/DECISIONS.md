@@ -3,7 +3,9 @@
 Recorded decisions for build 0.1.0. Each one can be revisited when a spike shows a better path.
 
 | ID | Decision | Reason |
-| --- | --- | --- |
+|---|---|---|
+| D-027 | Colour looks are stored on the clip as a preset plus four user adjustments (brightness −0.5..0.5, contrast 0.5..2, saturation 0..2, warmth −1..1). `ColorLooks.resolve` combines preset and adjustments into shader values and clamps them; `SetClipLook` validates the four inputs and rejects clips without a picture. The shader applies gain, contrast, brightness, then luminance saturation. | One validated, undoable edit per look change; the same resolved values feed preview and export through `FrameLayer.look`. Clamping in `resolve` keeps old or hand-edited project files safe. LUTs and curves can replace or extend this later. |
+| D-028 | No workflow file in this repo may write secrets. The repository was seeded through a one-time import workflow that was removed in the same run; every later change reaches GitHub through the connected GitHub account or a normal push. | The temporary workflow was needed once because the project secret never reached the command environment; keeping it would be an unnecessary write path. |
 | D-001 | Package `studio.creator.app`, working name "Creator Studio". | Spec allows a provisional working title. Trademark and Play availability must be checked by the owner before release. |
 | D-002 | License Apache-2.0. | OSI-approved, compatible with the planned dependencies (AndroidX, Kotlin, kotlinx.serialization). Owner can change before the first public release. |
 | D-003 | Time is integer microseconds; rates are exact rationals (`Rational`). | Spec requires no floating-point drift and exact user-entered rates such as 2.652x. Tested over one hour at 1.005x. |

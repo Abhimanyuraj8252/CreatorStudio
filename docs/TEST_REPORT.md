@@ -1,6 +1,6 @@
 # Test report
 
-Date: 22 December 2026 (build 0.4.0; also 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
+Date: 22 December 2026 (build 0.5.0; also 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
 Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 8.7.3, Kotlin 2.0.21.
 
 ## Commands run
@@ -14,11 +14,30 @@ Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| `:core:model:test` | PASS, 46 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (7 + 10 + 8 + 10 + 11) |
+| `:core:model:test` | PASS, 53 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (7 + 7 + 10 + 8 + 10 + 11) |
 | `:core:project:test` | PASS, 11 tests, 0 failed, 0 skipped | `core/project/build/test-results/test/*.xml` (7 + 4) |
-| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,535,500 bytes, SHA-256 `70bb29decb4a4b4413cde9c079c568abc28b21cf61e5ee8c472931025d88fdd2`, versionName 0.4.0, versionCode 5) |
+| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,371,906 bytes, SHA-256 `182c54a893d80f4b953c30d4e66799f5bb2c32429e1f38a199edce0a6583d188`, versionName 0.5.0, versionCode 6) |
 | Install and launch on device | NOT RUN | No device or emulator with hardware acceleration in this environment. |
 | UI interaction checks (Compose instrumentation) | NOT RUN | Requires device or emulator. |
+| GitHub Actions CI (unit tests + debug APK) | PASS | Run 50995716621 on commit `ed93296` (build 0.4.0); the 0.5.0 commit is checked by the same workflow on push. |
+
+## Changes in 0.5.0 checked by this run
+
+0.5.0 adds colour looks for photo and video clips: 7 presets plus brightness, contrast, saturation
+and warmth, stored on the clip, resolved by `ColorLooks`, applied by `GlCompositor` in preview and
+export, and edited through one undoable `SetClipLook` command.
+
+Checked by unit tests (`LookTest`, 7 tests): default look is identity; Mono removes colour; Vivid
+raises saturation and contrast within shader limits; warmth shifts red and blue in opposite
+directions; stored out-of-range values are clamped; `setClipLook` rejects a missing clip, NaN and
+out-of-range values and does not touch undo; one execute stores all five fields; undo and redo
+restore them; audio, text and colour clips are rejected; `FramePlanner` carries the resolved look
+for visual layers and identity for other layers.
+
+Checked by compile and APK build only: the Look panel and sliders in `EditorPanels`, the ViewModel
+state and `applyClipLook`, the toolbar button, and the colour-grade shader path in `GlCompositor`
+(channel gain, contrast, brightness, luminance-based saturation). Not run on a GPU device. The
+Compose fallback preview draws source frames without the grade.
 
 ## Changes in 0.4.0 checked by this run
 

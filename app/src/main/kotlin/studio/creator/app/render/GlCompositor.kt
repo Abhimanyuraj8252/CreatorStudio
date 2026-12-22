@@ -14,6 +14,7 @@ import studio.creator.core.model.Canvas
 import studio.creator.core.model.ClipKind
 import studio.creator.core.model.FrameGeometry
 import studio.creator.core.model.FrameLayer
+import studio.creator.core.model.ResolvedLook
 import studio.creator.core.model.UvRect
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -44,6 +45,10 @@ class GlCompositor {
     private var uAlpha = -1
     private var uMode = -1
     private var uColor = -1
+    private var uBrightness = -1
+    private var uContrast = -1
+    private var uSaturation = -1
+    private var uGain = -1
     private var texture = 0
     private val positionBuffer: FloatBuffer =
         floatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
@@ -244,7 +249,12 @@ class GlCompositor {
                 ClipKind.VIDEO, ClipKind.IMAGE -> {
                     val bitmap = bitmapFor(layer)
                     if (bitmap != null && bitmap.width > 0 && bitmap.height > 0) {
-                        drawBitmap(bitmap, layer.alpha, FrameGeometry.centerCropUv(bitmap.width, bitmap.height, width, height))
+                        drawBitmap(
+                            bitmap,
+                            layer.alpha,
+                            FrameGeometry.centerCropUv(bitmap.width, bitmap.height, width, height),
+                            layer.look,
+                        )
                     } else {
                         drawColor(layer.colorArgb, layer.alpha * 0.3f)
                     }
@@ -255,7 +265,7 @@ class GlCompositor {
         GLES20.glUseProgram(0)
     }
 
-    private fun drawBitmap(bitmap: Bitmap, alpha: Float, crop: UvRect) {
+    private fun drawBitmap(bitmap: Bitmap, alpha: Float, crop: UvRect, look: ResolvedLook = ResolvedLook.IDENTITY) {
         if (texture == 0) {
             val ids = IntArray(1)
             GLES20.glGenTextures(1, ids, 0)
@@ -272,6 +282,7 @@ class GlCompositor {
         GLES20.glUniform1i(uTexture, 0)
         GLES20.glUniform1f(uAlpha, alpha)
         GLES20.glUniform1i(uMode, 0)
+        applyLook(look)
         drawQuad(crop)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     }
@@ -286,7 +297,15 @@ class GlCompositor {
             (argb and 0xFF) / 255f,
             1f,
         )
+        applyLook(ResolvedLook.IDENTITY)
         drawQuad(UvRect(0f, 0f, 1f, 1f))
+    }
+
+    private fun applyLook(look: ResolvedLook) {
+        GLES20.glUniform1f(uBrightness, look.brightness)
+        GLES20.glUniform1f(uContrast, look.contrast)
+        GLES20.glUniform1f(uSaturation, look.saturation)
+        GLES20.glUniform3f(uGain, look.gainRed, look.gainGreen, look.gainBlue)
     }
 
     private fun drawQuad(crop: UvRect) {
@@ -346,7 +365,15 @@ class GlCompositor {
         uAlpha = GLES20.glGetUniformLocation(program, "uAlpha")
         uMode = GLES20.glGetUniformLocation(program, "uMode")
         uColor = GLES20.glGetUniformLocation(program, "uColor")
-        if (uTexture < 0 || uAlpha < 0 || uMode < 0 || uColor < 0) throw GlRenderException("Shader uniforms are missing.")
+        uBrightness = GLES20.glGetUniformLocation(program, "uBrightness")
+        uContrast = GLES20.glGetUniformLocation(program, "uContrast")
+        uSaturation = GLES20.glGetUniformLocation(program, "uSaturation")
+        uGain = GLES20.glGetUniformLocation(program, "uGain")
+        if (uTexture < 0 || uAlpha < 0 || uMode < 0 || uColor < 0 ||
+            uBrightness < 0 || uContrast < 0 || uSaturation < 0 || uGain < 0
+        ) {
+            throw GlRenderException("Shader uniforms are missing.")
+        }
     }
 
     private fun compileShader(type: Int, source: String): Int {
@@ -388,11 +415,19 @@ class GlCompositor {
             uniform float uAlpha;
             uniform int uMode;
             uniform vec4 uColor;
+            uniform float uBrightness;
+            uniform float uContrast;
+            uniform float uSaturation;
+            uniform vec3 uGain;
             in vec2 vTexCoord;
             out vec4 outColor;
             void main() {
                 vec4 base = (uMode == 0) ? texture(uTexture, vTexCoord) : vec4(uColor.rgb, 1.0);
-                outColor = vec4(base.rgb, base.a * uAlpha);
+                vec3 c = base.rgb * uGain;
+                c = (c - 0.5) * uContrast + 0.5 + uBrightness;
+                float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+                c = mix(vec3(luma), c, uSaturation);
+                outColor = vec4(clamp(c, 0.0, 1.0), base.a * uAlpha);
             }
         """
     }

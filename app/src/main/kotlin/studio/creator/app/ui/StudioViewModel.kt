@@ -37,6 +37,7 @@ import studio.creator.core.model.EXPORT_SMART_DEFAULT
 import studio.creator.core.model.ExportPlanner
 import studio.creator.core.model.ExportSettings
 import studio.creator.core.model.FramePlanner
+import studio.creator.core.model.LookPreset
 import studio.creator.core.model.MediaAsset
 import studio.creator.core.model.MediaDefaults
 import studio.creator.core.model.MediaKind
@@ -61,7 +62,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.concurrent.ConcurrentHashMap
 
-enum class EditorPanel { NONE, SPEED, AUDIO, TEXT, EXPORT }
+enum class EditorPanel { NONE, SPEED, AUDIO, LOOK, TEXT, EXPORT }
 
 data class EditorUiState(
     val project: Project,
@@ -82,6 +83,12 @@ data class EditorUiState(
     val fadeInInput: String = "0",
     val fadeOutInput: String = "0",
     val audioError: String? = null,
+    val lookPreset: LookPreset = LookPreset.NONE,
+    val lookBrightness: Float = 0f,
+    val lookContrast: Float = 1f,
+    val lookSaturation: Float = 1f,
+    val lookWarmth: Float = 0f,
+    val lookError: String? = null,
     val exportSettings: ExportSettings = EXPORT_SMART_DEFAULT,
     val exportBitrateInput: String = "6000",
     val exportAudioInput: String = "128",
@@ -614,6 +621,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 fadeInInput = clip?.let { formatSeconds(it.fadeInMicros) } ?: state.fadeInInput,
                 fadeOutInput = clip?.let { formatSeconds(it.fadeOutMicros) } ?: state.fadeOutInput,
                 audioError = null,
+                lookPreset = clip?.look ?: state.lookPreset,
+                lookBrightness = clip?.brightness ?: state.lookBrightness,
+                lookContrast = clip?.contrast ?: state.lookContrast,
+                lookSaturation = clip?.saturation ?: state.lookSaturation,
+                lookWarmth = clip?.warmth ?: state.lookWarmth,
+                lookError = null,
             )
         }
     }
@@ -681,7 +694,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun setPanel(panel: EditorPanel) {
         update { state ->
             if (state.panel == panel) state.copy(panel = EditorPanel.NONE)
-            else state.copy(panel = panel, speedError = null, stretchError = null, audioError = null, exportError = null)
+            else state.copy(panel = panel, speedError = null, stretchError = null, audioError = null, lookError = null, exportError = null)
         }
     }
 
@@ -782,6 +795,52 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 history?.commit("Clip audio", result.project)
                 onProjectChanged("Clip audio", result.project)
                 update { it.copy(audioError = null) }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- look panel
+
+    fun setLookPreset(preset: LookPreset) = update { it.copy(lookPreset = preset, lookError = null) }
+    fun updateLookBrightness(value: Float) = update { it.copy(lookBrightness = value, lookError = null) }
+    fun updateLookContrast(value: Float) = update { it.copy(lookContrast = value, lookError = null) }
+    fun updateLookSaturation(value: Float) = update { it.copy(lookSaturation = value, lookError = null) }
+    fun updateLookWarmth(value: Float) = update { it.copy(lookWarmth = value, lookError = null) }
+
+    /** Clears the sliders and preset in the panel only; the stored clip look changes after Apply. */
+    fun resetLookInputs() = update {
+        it.copy(
+            lookPreset = LookPreset.NONE,
+            lookBrightness = 0f,
+            lookContrast = 1f,
+            lookSaturation = 1f,
+            lookWarmth = 0f,
+            lookError = null,
+        )
+    }
+
+    /** Applies the chosen preset and adjustments to the selected photo or video clip as one undoable edit. */
+    fun applyClipLook() {
+        val state = _editor.value ?: return
+        val clip = state.selectedClip ?: run { notify("Select a clip first."); return }
+        if (clip.kind != ClipKind.VIDEO && clip.kind != ClipKind.IMAGE) {
+            update { it.copy(lookError = "Looks apply to photo and video clips. Select a photo or video clip.") }
+            return
+        }
+        val command = EditorCommand.SetClipLook(
+            clipId = clip.id,
+            preset = state.lookPreset,
+            brightness = state.lookBrightness,
+            contrast = state.lookContrast,
+            saturation = state.lookSaturation,
+            warmth = state.lookWarmth,
+        )
+        when (val result = command.apply(state.project)) {
+            is OpResult.Error -> update { it.copy(lookError = result.message) }
+            is OpResult.Ok -> {
+                history?.commit("Clip look", result.project)
+                onProjectChanged("Clip look", result.project)
+                update { it.copy(lookError = null) }
             }
         }
     }

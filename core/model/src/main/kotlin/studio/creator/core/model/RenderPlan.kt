@@ -12,6 +12,8 @@ data class FrameLayer(
     val alpha: Float,
     /** Exact source time mapped from the timeline, in microseconds. */
     val sourceMicros: Long,
+    /** Colour grade for this layer. Identity for text, colour and audio layers. */
+    val look: ResolvedLook = ResolvedLook.IDENTITY,
 )
 
 /** Render graph entry point shared by GPU preview and export encoding. */
@@ -28,6 +30,7 @@ object FramePlanner {
                 text = clip.text,
                 alpha = clip.animatedValue("opacity", timelineMicros, clip.opacity).coerceIn(0f, 1f),
                 sourceMicros = TimeMaps.sourceAt(clip, timelineMicros - clip.timelineStartMicros),
+                look = clip.resolvedLook,
             )
         }
 }

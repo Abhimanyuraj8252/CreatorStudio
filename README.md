@@ -4,12 +4,16 @@
 No subscription. No watermark. No upload. No export limits. Every feature is built in the open under
 Apache-2.0.
 
-> **Build status: 0.4.0 (early preview, active development).**
+> **Build status: 0.5.0 (early preview, active development).**
 > The planning engine, project storage, media import pipeline, GPU preview, preview audio and MP4
 > export are written. The editor is **not feature-complete yet**. See
 > [What works today](#what-works-today) and [Roadmap](#roadmap). Android-only code paths are compiled
 > into the debug APK but have **not been run on a physical device yet** (no device or emulator was
 > available in the build environment). This file never marks untested work as verified.
+
+> **Download:** every push to `main` publishes a rolling pre-release named **Latest debug build**
+> on the [Releases page](../../releases) with a generated changelog and the debug APK. Tagged
+> builds (`v*`) create a normal release.
 
 ---
 
@@ -41,12 +45,12 @@ This repository implements the specification in `Android_Creator_Studio_Master_I
 
 | Item | Value |
 | --- | --- |
-| Current build | 0.4.0 (versionCode 5), debug APK only |
+| Current build | 0.5.0 (versionCode 6), debug APK only |
 | Package | `studio.creator.app` |
 | Platform | Android 8.0+ (API 26+), target/compile SDK 35 |
 | Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) |
 | Modules | `:core:model` (pure engine), `:core:project` (storage), `:app` (Android UI + media) |
-| Engine tests | 57 JVM unit tests, all passing (46 model + 11 project) |
+| Engine tests | 64 JVM unit tests, all passing (53 model + 11 project); CI also passes on GitHub Actions |
 | Build check | `./gradlew :app:assembleDebug` passes |
 | License | Apache License 2.0 |
 | Third-party runtime deps | AndroidX, Kotlin coroutines, kotlinx.serialization only |
@@ -65,13 +69,15 @@ This is a real engineering project, not a mock-up. The short version:
 - 57 passing JVM tests covering speed math, time mapping, timeline operations, keyframes, easing,
   import validation, waveform peaks, frame planning, centre-crop geometry, frame/sample schedules,
   export validation, project JSON persistence, atomic saves, `.bak` recovery, autosave recovery,
-  checksummed backups, asset storage and clip audio (gain, fades, split behaviour).
+  checksummed backups, asset storage, clip audio (gain, fades, split behaviour) and colour looks
+  (7 presets plus brightness, contrast, saturation and warmth, with undo/redo).
 - A complete Android implementation of the pipeline: content-URI import with private copy and
   SHA-256 duplicate detection, MediaExtractor/MediaMetadataRetriever probing, MediaCodec frame and
   waveform decode, OpenGL ES 3 compositing, MediaCodec H.264/H.265 + AAC-LC encoding, MediaMuxer
   muxing, MediaStore publishing, and AudioTrack preview playback.
 - A reproducible CI workflow (`.github/workflows/ci.yml`) that runs the unit tests and builds the
-  debug APK.
+  debug APK on GitHub Actions, and a release workflow (`.github/workflows/release.yml`) that
+  publishes the changelog and APK to GitHub Releases on every push.
 
 **What is not proven yet (stated plainly)**
 
@@ -146,11 +152,15 @@ into the APK but not yet run on a device.
 
 - Home screen with four starter formats; project list/search/trash; editor with preview, transport
   controls (play/pause, frame step, timecode), multitrack timeline (ruler, scrubbing, drag to move,
-  tap to select, zoom, add track or color clip), undo/redo, and panels for Speed, Audio, Text and
-  Export.
+  tap to select, zoom, add track or color clip), undo/redo, and panels for Speed, Audio, Look, Text
+  and Export.
 - New in 0.4.0: **Clip audio panel** for volume (−60 to +24 dB) and linear fade-in/fade-out. Changes
   are one undoable edit and apply to both preview and export. Splitting a clip keeps the fade-in on
   the left part and the fade-out on the right part.
+- New in 0.5.0: **Color look and filters panel** for photo and video clips: 7 presets (None, Vivid,
+  Warm, Cool, Mono, Film, Fade) plus brightness, contrast, saturation and warmth sliders. The GPU
+  shader applies the grade in both preview and export as one undoable edit; the original file is
+  never changed. The Compose fallback preview does not show the grade.
 
 ---
 

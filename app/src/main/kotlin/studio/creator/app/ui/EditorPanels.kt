@@ -23,6 +23,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,7 +35,9 @@ import androidx.compose.ui.unit.dp
 import studio.creator.core.model.AudioMath
 import studio.creator.core.model.Clip
 import studio.creator.core.model.ClipKind
+import studio.creator.core.model.ColorLooks
 import studio.creator.core.model.ExportPlanner
+import studio.creator.core.model.LookPreset
 import studio.creator.core.model.Micros
 import studio.creator.core.model.RateParseResult
 import studio.creator.core.model.SpeedSpec
@@ -53,6 +56,7 @@ fun PanelCard(state: EditorUiState, viewModel: StudioViewModel, modifier: Modifi
         when (state.panel) {
             EditorPanel.SPEED -> SpeedPanel(state, viewModel)
             EditorPanel.AUDIO -> AudioPanel(state, viewModel)
+            EditorPanel.LOOK -> LookPanel(state, viewModel)
             EditorPanel.TEXT -> TextPanel(state, viewModel)
             EditorPanel.EXPORT -> ExportPanel(state, viewModel)
             EditorPanel.NONE -> Unit
@@ -255,6 +259,102 @@ private fun AudioPanel(state: EditorUiState, viewModel: StudioViewModel) {
             "Stored: ${describeSpeed(clip.speed)} · clip length ${formatClock(Micros(clip.timelineDurationMicros))}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun lookLabel(preset: LookPreset): String = when (preset) {
+    LookPreset.NONE -> "None"
+    LookPreset.VIVID -> "Vivid"
+    LookPreset.WARM -> "Warm"
+    LookPreset.COOL -> "Cool"
+    LookPreset.MONO -> "Mono"
+    LookPreset.FILM -> "Film"
+    LookPreset.FADE -> "Fade"
+}
+
+private fun twoDecimals(value: Float): String = String.format(java.util.Locale.US, "%.2f", value)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LookPanel(state: EditorUiState, viewModel: StudioViewModel) {
+    val clip = state.selectedClip
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(12.dp),
+    ) {
+        Text("Color look and filters", style = MaterialTheme.typography.titleMedium)
+        if (clip == null) {
+            Text(
+                "Select a photo or video clip on the timeline.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@Column
+        }
+        if (clip.kind != ClipKind.VIDEO && clip.kind != ClipKind.IMAGE) {
+            Text(
+                "${clip.name} has no picture. Select a photo or video clip.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@Column
+        }
+        Text(
+            "Presets and adjustments change the GPU preview and the exported MP4. The original file is not modified.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            LookPreset.entries.forEach { preset ->
+                FilterChip(
+                    selected = state.lookPreset == preset,
+                    onClick = { viewModel.setLookPreset(preset) },
+                    label = { Text(lookLabel(preset)) },
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        LookSlider("Brightness", state.lookBrightness, ColorLooks.MIN_BRIGHTNESS, ColorLooks.MAX_BRIGHTNESS, viewModel::updateLookBrightness)
+        LookSlider("Contrast", state.lookContrast, ColorLooks.MIN_CONTRAST, ColorLooks.MAX_CONTRAST, viewModel::updateLookContrast)
+        LookSlider("Saturation", state.lookSaturation, ColorLooks.MIN_SATURATION, ColorLooks.MAX_SATURATION, viewModel::updateLookSaturation)
+        LookSlider("Warmth", state.lookWarmth, ColorLooks.MIN_WARMTH, ColorLooks.MAX_WARMTH, viewModel::updateLookWarmth)
+        state.lookError?.let { error ->
+            Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = { viewModel.applyClipLook() }) { Text("Apply look") }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = { viewModel.resetLookInputs() }) { Text("Reset sliders") }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Stored: ${lookLabel(clip.look)} · brightness ${twoDecimals(clip.brightness)} · contrast ${twoDecimals(clip.contrast)} · saturation ${twoDecimals(clip.saturation)} · warmth ${twoDecimals(clip.warmth)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun LookSlider(label: String, value: Float, min: Float, max: Float, onChange: (Float) -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.bodySmall)
+            Text(twoDecimals(value), style = MaterialTheme.typography.bodySmall)
+        }
+        Slider(
+            value = value.coerceIn(min, max),
+            onValueChange = onChange,
+            valueRange = min..max,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

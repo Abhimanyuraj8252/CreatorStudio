@@ -373,6 +373,33 @@ object TimelineOps {
         }
     }
 
+    /** Sets the colour look of a photo or video clip in one validated edit. */
+    fun setClipLook(
+        project: Project,
+        clipId: String,
+        preset: LookPreset,
+        brightness: Float,
+        contrast: Float,
+        saturation: Float,
+        warmth: Float,
+    ): OpResult {
+        val clip = project.findClip(clipId)?.second ?: return OpResult.Error("Clip not found.")
+        if (clip.kind != ClipKind.VIDEO && clip.kind != ClipKind.IMAGE) {
+            return OpResult.Error("Looks apply to photo and video clips.")
+        }
+        if (!ColorLooks.isValid(brightness, contrast, saturation, warmth)) {
+            return OpResult.Error(
+                "Look values are out of range: brightness ${ColorLooks.MIN_BRIGHTNESS} to ${ColorLooks.MAX_BRIGHTNESS}, " +
+                    "contrast ${ColorLooks.MIN_CONTRAST} to ${ColorLooks.MAX_CONTRAST}, " +
+                    "saturation ${ColorLooks.MIN_SATURATION} to ${ColorLooks.MAX_SATURATION}, " +
+                    "warmth ${ColorLooks.MIN_WARMTH} to ${ColorLooks.MAX_WARMTH}."
+            )
+        }
+        return mapClip(project, clipId) {
+            it.copy(look = preset, brightness = brightness, contrast = contrast, saturation = saturation, warmth = warmth)
+        }
+    }
+
     fun setKeyframe(project: Project, clipId: String, property: String, keyframe: Keyframe): OpResult =
         mapClip(project, clipId) { clip ->
             val track = (clip.keyframes[property] ?: KeyframeTrack()).withKeyframe(keyframe)

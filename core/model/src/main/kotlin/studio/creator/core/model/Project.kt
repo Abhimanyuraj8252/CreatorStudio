@@ -47,6 +47,12 @@ data class Clip(
     /** Fade-out length at the end of the clip in timeline microseconds. Zero means no fade. */
     val fadeOutMicros: Long = 0L,
     val opacity: Float = 1f,
+    /** Colour look for photo and video clips. Applied by the GPU compositor in preview and export. */
+    val look: LookPreset = LookPreset.NONE,
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
+    val warmth: Float = 0f,
     val text: String? = null,
     val keyframes: Map<String, KeyframeTrack> = emptyMap(),
     val enabled: Boolean = true,
@@ -62,6 +68,12 @@ data class Clip(
     }
 
     val timelineEndMicros: Long get() = timelineStartMicros + timelineDurationMicros
+
+    /** Resolved colour grade for this clip; audio and text clips always resolve to identity. */
+    val resolvedLook: ResolvedLook
+        get() = if (kind == ClipKind.VIDEO || kind == ClipKind.IMAGE) {
+            ColorLooks.resolve(look, brightness, contrast, saturation, warmth)
+        } else ResolvedLook.IDENTITY
 
     fun containsTimelineTime(timeMicros: Long): Boolean =
         timeMicros >= timelineStartMicros && timeMicros < timelineEndMicros
