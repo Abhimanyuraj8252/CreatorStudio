@@ -1,4 +1,4 @@
-# AI tools (0.8.0 script, 0.9.0 captions and auto edit)
+# AI tools (0.8.0 script, 0.9.0 captions and auto edit, 0.11.0 provider dialog)
 
 The home tile "AI tools" opens one screen with three modes: Script, Captions and Auto edit.
 
@@ -23,6 +23,18 @@ The home tile "AI tools" opens one screen with three modes: Script, Captions and
 - **Auto edit**: brief and video length. The reply must use `start-end | text` in seconds
   (`AiEditPlan.parse`). On apply, video clips are cut at beat boundaries and text clips are added
   (`AutoEditOps.apply`). Make a copy of the project first if you want to keep the old cut.
+
+## Providers (0.11.0)
+
+Settings → AI providers → Add provider opens a scrollable dialog. It opens on an "All (15)" grid
+of every built-in provider: Google Gemini, OpenAI, Anthropic Claude, Groq, Cerebras, OpenRouter,
+Together AI, Fireworks AI, Mistral AI, DeepSeek, xAI Grok, Perplexity, Ollama, LM Studio and a
+custom OpenAI-compatible server. Category pills (Google, OpenAI, Anthropic, Fast, Open,
+Aggregator, Other, Local, Custom) filter the grid.
+
+Pick a provider card, then enter the display name, base URL and API key (one key per line; keys
+are tried in order). Local servers need no key. "Load models" fetches the live model list, then
+each tool can use its own model.
 
 ## Limits
 
