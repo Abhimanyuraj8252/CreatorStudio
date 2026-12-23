@@ -51,7 +51,7 @@ each tool can use its own model.
 0.13.0 does not change the AI tools. It is the crash-diagnosis and import-safety release: on-device
 crash log with a Copy log dialog, import/cache/preview step trace, MediaExtractor-first probing,
 GPU preview safe mode with a Settings switch, guarded picker launch, and a preview frame lifetime
-fix.
+fix. CI and the latest-debug release build from this commit.
 
 ## Build 0.12.0
 
