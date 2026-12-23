@@ -51,6 +51,7 @@ each tool can use its own model.
 0.15.0 does not change the AI tools. It is the editing experience pass: a viewport-canvas timeline
 with free zoom (0.1–300 dp/s, slider, buttons, Fit, pinch), drag trim handles, clip move with
 snapping, lane pan and seek, a context-aware tool dock by clip kind, and volume/fade sliders.
+CI and the latest-debug release build from this commit.
 
 ## Build 0.14.0
 
