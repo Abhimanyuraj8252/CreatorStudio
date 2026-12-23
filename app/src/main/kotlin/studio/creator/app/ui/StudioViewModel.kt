@@ -1,12 +1,14 @@
 package studio.creator.app.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import studio.creator.app.CrashReporter
 import studio.creator.app.ai.AiChatResult
 import studio.creator.app.ai.AiClient
 import studio.creator.app.ai.AiFetchResult
@@ -195,7 +197,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val mediaImporter = ProjectMediaImporter(application, repository)
     private val mediaCaches = MediaCaches(File(application.filesDir, "studio/media_cache"))
     private val frameLoader = PreviewFrameLoader(repository)
-    private val previewCompositor = GlPreviewCompositor()
+    private val prefs = application.getSharedPreferences(CrashReporter.PREFS, Context.MODE_PRIVATE)
+    private val previewCompositor = GlPreviewCompositor(
+        isEnabled = { prefs.getBoolean(CrashReporter.KEY_GPU_PREVIEW, true) },
+        setInflight = { on -> prefs.edit().putBoolean(CrashReporter.KEY_GL_INFLIGHT, on).commit() },
+        onEvent = { message -> CrashReporter.log(application, message) },
+    )
+    private val _gpuPreview = MutableStateFlow(prefs.getBoolean(CrashReporter.KEY_GPU_PREVIEW, true))
+    val gpuPreview: StateFlow<Boolean> = _gpuPreview.asStateFlow()
     private val previewAudioPlayer = PreviewAudioPlayer()
     private val previewAudioDir = File(application.cacheDir, "preview_audio")
     private val previewPcm = ConcurrentHashMap<String, PcmFile>()
@@ -273,6 +282,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         fitCanvas: Boolean = true,
     ) {
         if (uris.isEmpty()) return
+        CrashReporter.log(getApplication(), "picker result: ${uris.size} file(s), kind=$kind, fitCanvas=$fitCanvas")
         viewModelScope.launch {
             try {
                 val created = withContext(Dispatchers.IO) {
@@ -706,6 +716,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun notify(text: String) = update { it.copy(message = text) }
 
+    /** Shows a short message in the editor. */
+    fun showMessage(text: String) = notify(text)
+
+    /** Switches the GPU preview on or off. Off uses the safe Compose preview. */
+    fun setGpuPreviewEnabled(enabled: Boolean) {
+        prefs.edit()
+            .putBoolean(CrashReporter.KEY_GPU_PREVIEW, enabled)
+            .putBoolean(CrashReporter.KEY_GL_INFLIGHT, false)
+            .commit()
+        _gpuPreview.value = enabled
+        previewCompositor.close()
+        if (_editor.value != null) refreshPreviewFrame()
+    }
+
     fun dismissMessage() = update { it.copy(message = null) }
 
     private fun applyCommand(command: EditorCommand, selectClipId: String? = null) {
@@ -905,6 +929,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
         val projectId = state.project.id
         try {
+            CrashReporter.log(getApplication(), "import: start project=$projectId files=${uris.size}")
             update { it.copy(importing = true, importStatus = "Copying 0 of ${uris.size}…") }
             val imported = ArrayList<MediaAsset>()
             val errors = ArrayList<String>()
@@ -916,10 +941,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         .onSuccess { asset ->
                             imported += asset
                             if (knownAssets.none { it.id == asset.id }) knownAssets += asset
+                            CrashReporter.log(getApplication(), "import: copied ${asset.kind} ${asset.displayName} ${asset.sizeBytes}B ${asset.orientedWidth}x${asset.orientedHeight} dur=${asset.durationMicros}us rot=${asset.rotationDegrees}")
                         }
-                        .onFailure { error -> errors += (error.message ?: "Import failed.") }
+                        .onFailure { error ->
+                            errors += (error.message ?: "Import failed.")
+                            CrashReporter.log(getApplication(), "import: failed ${uri.lastPathSegment}: ${error.javaClass.simpleName}: ${error.message}")
+                        }
                 }
             }
+            CrashReporter.log(getApplication(), "import: copy+probe done, ok=${imported.size}, errors=${errors.size}")
             val stack = history
             if (stack == null || _editor.value?.project?.id != projectId) {
                 update { it.copy(importing = false, importStatus = null) }
@@ -968,6 +998,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 onProjectChanged("Imported $importedClips ${if (importedClips == 1) "file" else "files"}", finalProject, selected)
                 if (selected != null) selectClip(selected)
+                CrashReporter.log(getApplication(), "import: $importedClips clip(s) added to timeline")
                 buildMediaCachesInBackground(projectId, imported)
             } else {
                 update { it.copy(importing = false, importStatus = null) }
@@ -983,6 +1014,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             throw e
         } catch (e: Throwable) {
             // Any failure during copy, probe or decode ends in a message, never in a closed app.
+            CrashReporter.log(getApplication(), "import: error ${e.javaClass.simpleName}: ${e.message}")
             update {
                 it.copy(
                     importing = false,
@@ -1000,6 +1032,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         mediaCacheJob = viewModelScope.launch {
             try {
                 for (asset in assets) {
+                    CrashReporter.log(getApplication(), "cache: start ${asset.kind} ${asset.displayName}")
                     val result = withContext(Dispatchers.IO) {
                         var thumbnail: Bitmap? = null
                         if (asset.kind != MediaKind.AUDIO) {
@@ -1026,8 +1059,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
                 // Cache building is best effort. A failure never closes the app.
+                CrashReporter.log(getApplication(), "cache: error ${e.javaClass.simpleName}: ${e.message}")
             }
         }
     }
@@ -1142,7 +1176,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             if (!wasPlaying) delay(25)
             val frames = HashMap<String, Bitmap>()
             var composite: Bitmap? = null
-            var keepClipId: String? = null
+            var shownTopClipId: String? = null
             var shownInState = false
             try {
                 for (layer in visual) {
@@ -1163,19 +1197,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             renderedFrame = shown?.asImageBitmap(),
                         )
                     }
-                    // The composite is now owned by the UI state and must not be recycled here.
+                    // The composite and the top source frame are now owned by the UI state and
+                    // must stay valid (the Compose fallback draws the top frame without the GPU).
                     shownInState = shown != null
-                    // Without the GPU path the top source frame stays visible in the Compose fallback.
-                    if (shown == null) keepClipId = topClipId
+                    shownTopClipId = topClipId
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
                 // A decode or GPU failure shows the placeholder instead of closing the app.
+                CrashReporter.log(getApplication(), "preview: frame failed ${e.javaClass.simpleName}: ${e.message}")
             } finally {
-                // Source frames are never drawn directly after this point, except the fallback frame.
+                // Free every source frame that is not shown in the UI state.
                 frames.forEach { (clipId, bitmap) ->
-                    if (clipId != keepClipId) runCatching { bitmap.recycle() }
+                    if (clipId != shownTopClipId) runCatching { bitmap.recycle() }
                 }
                 // A composite that did not reach the UI state is ours to free; a displayed one is not.
                 if (!shownInState) runCatching { composite?.recycle() }

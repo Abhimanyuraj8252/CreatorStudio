@@ -46,6 +46,13 @@ each tool can use its own model.
 - The chat reply parsing and the timeline apply code are covered by JVM tests.
 - The old `AiScriptScreen.kt` file was removed; `AiToolsScreen.kt` replaces it.
 
+## Build 0.13.0
+
+0.13.0 does not change the AI tools. It is the crash-diagnosis and import-safety release: on-device
+crash log with a Copy log dialog, import/cache/preview step trace, MediaExtractor-first probing,
+GPU preview safe mode with a Settings switch, guarded picker launch, and a preview frame lifetime
+fix.
+
 ## Build 0.12.0
 
 0.12.0 does not change the AI tools. It is the import/text/audio/timeline fix release: crash guards

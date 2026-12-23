@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,11 +37,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import studio.creator.app.CrashReporter
 import studio.creator.core.model.ai.AiConfigOps
 import studio.creator.core.model.ai.AiFeature
 import studio.creator.core.model.ai.AiProviderCatalog
@@ -66,6 +72,11 @@ fun SettingsScreen(
     var editingProviderId by remember { mutableStateOf<String?>(null) }
     var modelProviderId by remember { mutableStateOf<String?>(null) }
     var deletingProvider by remember { mutableStateOf<AiProviderConfig?>(null) }
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val gpuPreview by viewModel.gpuPreview.collectAsStateWithLifecycle()
+    var crashLog by remember { mutableStateOf(CrashReporter.read(context)) }
+    var crashCopied by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -195,13 +206,69 @@ fun SettingsScreen(
                 }
 
                 SettingsSection(
+                    title = "Preview & diagnostics",
+                    subtitle = "Preview engine switch and the last crash log.",
+                    glyph = "◈",
+                    accent = StudioAccents.Cyan,
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("GPU preview", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    if (gpuPreview) "On · OpenGL preview. Turn it off if the preview crashes or shows a black frame."
+                                    else "Off · safe preview. Slower, but it works on every device.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Switch(checked = gpuPreview, onCheckedChange = { viewModel.setGpuPreviewEnabled(it) })
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Text("Last crash log", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(4.dp))
+                        val log = crashLog
+                        if (log == null) {
+                            Text(
+                                "No crash on record. If the app closes, open it again: the log shows up here and in a dialog.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    clipboard.setText(AnnotatedString(log))
+                                    crashCopied = true
+                                }) { Text(if (crashCopied) "Copied" else "Copy log") }
+                                OutlinedButton(onClick = {
+                                    CrashReporter.clear(context)
+                                    crashLog = null
+                                }) { Text("Clear") }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 220.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(10.dp),
+                            ) {
+                                Text(log.takeLast(4000), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    }
+                }
+
+                SettingsSection(
                     title = "About",
                     subtitle = "Open source. Free forever.",
                     glyph = "ⓘ",
                     accent = StudioAccents.Amber,
                 ) {
                     Column(Modifier.fillMaxWidth()) {
-                        InfoRow("Version", "0.12.0 (build 13)")
+                        InfoRow("Version", "0.13.0 (build 14)")
                         HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         InfoRow("License", "Apache-2.0")
                         HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

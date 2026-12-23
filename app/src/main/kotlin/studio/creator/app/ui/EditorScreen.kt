@@ -115,10 +115,16 @@ fun EditorScreen(state: EditorUiState, viewModel: StudioViewModel) {
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         viewModel.importMedia(uris)
     }
-    val onPickVisual = {
-        visualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+    val onPickVisual: () -> Unit = {
+        runCatching { visualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+            .onFailure { viewModel.showMessage("Could not open the gallery: ${it.message ?: "unknown error"}") }
+        Unit
     }
-    val onPickAudio = { audioPicker.launch(arrayOf("audio/*")) }
+    val onPickAudio: () -> Unit = {
+        runCatching { audioPicker.launch(arrayOf("audio/*")) }
+            .onFailure { viewModel.showMessage("Could not open the file picker: ${it.message ?: "unknown error"}") }
+        Unit
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },

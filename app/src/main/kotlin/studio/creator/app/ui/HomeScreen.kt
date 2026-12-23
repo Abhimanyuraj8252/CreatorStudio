@@ -78,6 +78,7 @@ fun HomeScreen(
     var pendingKind by remember { mutableStateOf(ProjectKind.VIDEO) }
     var pendingCanvas by remember { mutableStateOf<Canvas?>(null) }
     var pendingFit by remember { mutableStateOf(true) }
+    var pickError by remember { mutableStateOf<String?>(null) }
 
     val visualPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
         if (uris.isNotEmpty()) onCreateWithMedia(pendingKind, null, pendingCanvas, uris, pendingFit)
@@ -85,19 +86,28 @@ fun HomeScreen(
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) onCreateWithMedia(pendingKind, null, pendingCanvas, uris, false)
     }
+    // Fallback file browser for phones where the gallery picker cannot open.
+    val fallbackPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) onCreateWithMedia(pendingKind, null, pendingCanvas, uris, pendingFit)
+    }
 
     fun pickVisual(kind: ProjectKind, canvas: Canvas?, fitCanvas: Boolean) {
         pendingKind = kind
         pendingCanvas = canvas
         pendingFit = fitCanvas
-        visualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        runCatching { visualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+            .onFailure {
+                runCatching { fallbackPicker.launch(arrayOf("video/*", "image/*")) }
+                    .onFailure { error -> pickError = "Could not open the gallery: ${error.message ?: "unknown error"}" }
+            }
     }
 
     fun pickAudio() {
         pendingKind = ProjectKind.AUDIO
         pendingCanvas = Canvas(1080, 1080, Rational(30, 1))
         pendingFit = false
-        audioPicker.launch(arrayOf("audio/*"))
+        runCatching { audioPicker.launch(arrayOf("audio/*")) }
+            .onFailure { error -> pickError = "Could not open the file picker: ${error.message ?: "unknown error"}" }
     }
 
     Scaffold(
@@ -190,7 +200,7 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(22.dp))
                 Text(
-                    "Build 0.12.0 · Projects and media stay on this device. No account, no ads, no watermark.",
+                    "Build 0.13.0 · Projects and media stay on this device. No account, no ads, no watermark.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -215,6 +225,15 @@ fun HomeScreen(
                 val index = projects.count { it.kind == ProjectKind.VIDEO } + 1
                 onCreate(ProjectKind.VIDEO, "Video $index", Canvas(1080, 1920, Rational(30, 1)))
             },
+        )
+    }
+
+    pickError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { pickError = null },
+            title = { Text("Gallery did not open") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { pickError = null }) { Text("OK") } },
         )
     }
 

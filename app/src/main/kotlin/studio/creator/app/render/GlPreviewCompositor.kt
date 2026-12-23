@@ -11,14 +11,23 @@ import java.util.concurrent.Executors
  * GPU preview compositor. Renders the render graph into an off-screen frame buffer on one
  * background GL thread and returns a bitmap for Compose. Returns null when OpenGL is not
  * usable, so the editor can fall back to the Compose preview path.
+ *
+ * While the first frames of a session are drawn, [setInflight] is true. If the process stops
+ * during that draw (a native driver crash cannot be caught), the next launch sees the marker
+ * and switches to the safe preview.
  */
-class GlPreviewCompositor {
+class GlPreviewCompositor(
+    private val isEnabled: () -> Boolean = { true },
+    private val setInflight: (Boolean) -> Unit = {},
+    private val onEvent: (String) -> Unit = {},
+) {
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "gl-preview").apply { isDaemon = true }
     }
     private val dispatcher = executor.asCoroutineDispatcher()
     private var compositor: GlCompositor? = null
     private var unavailable = false
+    private var rendersThisSession = 0
 
     suspend fun compose(
         canvas: Canvas,
@@ -28,17 +37,27 @@ class GlPreviewCompositor {
         height: Int,
     ): Bitmap? = withContext(dispatcher) {
         if (unavailable) return@withContext null
+        if (!isEnabled()) return@withContext null
+        val mark = rendersThisSession < 3
+        if (mark) runCatching { setInflight(true) }
         try {
             val engine = compositor ?: GlCompositor().also { it.init(); compositor = it }
-            engine.renderToBitmap(width, height, canvas, layers) { layer -> frames[layer.clipId] }
+            val bitmap = engine.renderToBitmap(width, height, canvas, layers) { layer -> frames[layer.clipId] }
+            rendersThisSession++
+            bitmap
         } catch (_: OutOfMemoryError) {
             // Keep OpenGL usable; the next frame can succeed once memory is free.
             System.gc()
+            onEvent("preview: out of memory while compositing")
             null
-        } catch (_: Exception) {
+        } catch (e: Throwable) {
+            // Any GPU or driver failure (Exception or Error) switches to the safe Compose preview.
             unavailable = true
+            onEvent("preview: GPU path off (${e.javaClass.simpleName}: ${e.message})")
             closeInternal()
             null
+        } finally {
+            if (mark) runCatching { setInflight(false) }
         }
     }
 

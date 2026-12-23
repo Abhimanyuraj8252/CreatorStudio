@@ -153,52 +153,32 @@ object MediaProbe {
             throw MediaProbeException("No video or audio track was found in ${common.displayName}.")
         }
 
-        val retriever = MediaMetadataRetriever()
-        var metaDurationMs: Long? = null
-        var metaRotation: Int? = null
-        var metaWidth: Int? = null
-        var metaHeight: Int? = null
-        var metaBitrate: Int? = null
-        var metaFrameRate: Float? = null
-        try {
-            retriever.setDataSource(common.file.absolutePath)
-            metaDurationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-            metaRotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()
-            metaWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
-            metaHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
-            metaBitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()
-            metaFrameRate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toFloatOrNull()
-        } catch (_: Exception) {
-            // Fall back to the extractor formats below.
-        } finally {
-            runCatching { retriever.release() }
-        }
-
-        val durationMicros = when {
-            videoFormat?.containsKey(MediaFormat.KEY_DURATION) == true -> videoFormat!!.getLong(MediaFormat.KEY_DURATION)
-            audioFormat?.containsKey(MediaFormat.KEY_DURATION) == true -> audioFormat!!.getLong(MediaFormat.KEY_DURATION)
-            metaDurationMs != null -> metaDurationMs * 1_000L
-            else -> 0L
-        }
+        val vf = videoFormat
+        val af = audioFormat
+        // Metadata comes from MediaExtractor track formats first. MediaMetadataRetriever is only
+        // a last-resort fallback for the duration: on some phones it can stop the app with a
+        // native decoder error on unusual or large files, which no try/catch can catch.
+        var durationMicros = vf?.longOrNull(MediaFormat.KEY_DURATION)
+            ?: af?.longOrNull(MediaFormat.KEY_DURATION)
+            ?: 0L
+        if (durationMicros <= 0L) durationMicros = retrieverDurationMicros(common.file)
         if (durationMicros < MediaDefaults.MIN_IMPORT_DURATION_MICROS) {
             throw MediaProbeException("The duration of ${common.displayName} could not be read.")
         }
 
-        val vf = videoFormat
-        val af = audioFormat
-        val width = vf?.intOrNull(MediaFormat.KEY_WIDTH) ?: metaWidth ?: 0
-        val height = vf?.intOrNull(MediaFormat.KEY_HEIGHT) ?: metaHeight ?: 0
-        val rotation = (((vf?.intOrNull(MediaFormat.KEY_ROTATION) ?: metaRotation ?: 0) % 360) + 360) % 360
+        val width = vf?.intOrNull(MediaFormat.KEY_WIDTH) ?: 0
+        val height = vf?.intOrNull(MediaFormat.KEY_HEIGHT) ?: 0
+        val rotation = (((vf?.intOrNull(MediaFormat.KEY_ROTATION) ?: 0) % 360) + 360) % 360
         val detectedKind = if (vf != null) MediaKind.VIDEO else MediaKind.AUDIO
 
         val fpsRaw = vf?.floatOrNull(MediaFormat.KEY_FRAME_RATE)
             ?: vf?.intOrNull(MediaFormat.KEY_FRAME_RATE)?.toFloat()
-            ?: metaFrameRate
+            ?: vf?.floatOrNull("capture-rate")
         val frameRate = fpsRaw?.takeIf { it > 0f && it <= 1_000f }?.let { fps ->
             Rational((fps * 1_000f).roundToInt().toLong(), 1_000L).reduced()
         }
-        val bitrate = metaBitrate?.takeIf { it > 0 }
-            ?: ((vf?.intOrNull(MediaFormat.KEY_BIT_RATE) ?: 0) + (af?.intOrNull(MediaFormat.KEY_BIT_RATE) ?: 0)).takeIf { it > 0 }
+        val bitrate = ((vf?.intOrNull(MediaFormat.KEY_BIT_RATE) ?: 0) + (af?.intOrNull(MediaFormat.KEY_BIT_RATE) ?: 0))
+            .takeIf { it > 0 }
             ?: 0
         val trackMime = when {
             detectedKind == MediaKind.VIDEO -> vf?.getString(MediaFormat.KEY_MIME)
@@ -234,4 +214,25 @@ object MediaProbe {
 
     private fun MediaFormat.floatOrNull(key: String): Float? =
         if (containsKey(key)) runCatching { getFloat(key) }.getOrNull() else null
+
+    private fun MediaFormat.longOrNull(key: String): Long? {
+        if (!containsKey(key)) return null
+        return runCatching { getLong(key) }.getOrNull()
+            ?: runCatching { getInteger(key).toLong() }.getOrNull()
+            ?: runCatching { getFloat(key).toLong() }.getOrNull()
+    }
+
+    /** Reads only the duration with MediaMetadataRetriever; returns 0 on any failure. */
+    private fun retrieverDurationMicros(file: File): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            ms * 1_000L
+        } catch (_: Throwable) {
+            0L
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
 }
