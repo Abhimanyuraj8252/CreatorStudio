@@ -50,7 +50,7 @@ each tool can use its own model.
 
 0.14.0 does not change the AI tools. It fixes the import crash found with the 0.13.0 crash log: the
 timeline width is capped and the ruler only draws visible ticks, so a long video (35 minutes) no
-longer exceeds the Compose layout limit.
+longer exceeds the Compose layout limit. CI and the latest-debug release build from this commit.
 
 ## Build 0.13.0
 
