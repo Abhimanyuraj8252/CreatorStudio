@@ -46,12 +46,18 @@ each tool can use its own model.
 - The chat reply parsing and the timeline apply code are covered by JVM tests.
 - The old `AiScriptScreen.kt` file was removed; `AiToolsScreen.kt` replaces it.
 
+## Build 0.14.0
+
+0.14.0 does not change the AI tools. It fixes the import crash found with the 0.13.0 crash log: the
+timeline width is capped and the ruler only draws visible ticks, so a long video (35 minutes) no
+longer exceeds the Compose layout limit.
+
 ## Build 0.13.0
 
 0.13.0 does not change the AI tools. It is the crash-diagnosis and import-safety release: on-device
 crash log with a Copy log dialog, import/cache/preview step trace, MediaExtractor-first probing,
 GPU preview safe mode with a Settings switch, guarded picker launch, and a preview frame lifetime
-fix. CI and the latest-debug release build from this commit.
+fix.
 
 ## Build 0.12.0
 

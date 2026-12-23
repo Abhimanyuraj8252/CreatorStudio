@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -92,6 +93,9 @@ private val TRACK_HEADER_WIDTH = 76.dp
 private val TIMELINE_MAX_HEIGHT = 190.dp
 private val WIDE_EDITOR_MIN_WIDTH = 840.dp
 private const val SNAP_DISTANCE_DP = 10f
+
+/** Largest timeline width in dp. Compose cannot lay out a node wider than about 262,000 px. */
+private const val MAX_TIMELINE_WIDTH_DP = 24_000f
 
 private fun microsToX(micros: Long, pps: Float, density: Float): Float =
     (micros / 1_000_000f) * pps * density
@@ -451,7 +455,13 @@ private fun TimelineArea(state: EditorUiState, viewModel: StudioViewModel, modif
     val verticalScroll = rememberScrollState()
     val project = state.project
     val totalSeconds = maxOf(project.durationMicros / 1_000_000f, 8f) + 2f
-    val contentWidth: Dp = (totalSeconds * pixelsPerSecond).dp
+    // Long videos (for example 35 minutes) at 70 dp per second would be wider than the largest
+    // size Compose can lay out, and the app closed with "Can't represent a size in Constraints".
+    // The zoom is capped so the timeline always stays inside that limit.
+    val maxPps = (MAX_TIMELINE_WIDTH_DP / totalSeconds).coerceAtLeast(0.05f)
+    val minPps = minOf(1f, maxPps)
+    val pps = pixelsPerSecond.coerceIn(minPps, maxPps)
+    val contentWidth: Dp = (totalSeconds * pps).dp
     val laneHeight = RULER_HEIGHT + TRACK_HEIGHT * project.tracks.size.coerceAtLeast(1)
 
     Column(modifier.padding(top = 2.dp)) {
@@ -471,8 +481,8 @@ private fun TimelineArea(state: EditorUiState, viewModel: StudioViewModel, modif
                 onClick = { viewModel.addTrack(TrackKind.VIDEO) },
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
             ) { Text("＋ Track", fontSize = 12.sp) }
-            GlyphButton("−", onClick = { pixelsPerSecond = (pixelsPerSecond - 15f).coerceAtLeast(20f) }, size = 32.dp, glyphSize = 18)
-            GlyphButton("＋", onClick = { pixelsPerSecond = (pixelsPerSecond + 15f).coerceAtMost(320f) }, size = 32.dp, glyphSize = 18)
+            GlyphButton("−", onClick = { pixelsPerSecond = (pps - 15f).coerceAtLeast(minPps) }, size = 32.dp, glyphSize = 18)
+            GlyphButton("＋", onClick = { pixelsPerSecond = (pps + 15f).coerceAtMost(minOf(320f, maxPps)) }, size = 32.dp, glyphSize = 18)
             TextButton(
                 onClick = { viewModel.setPlayhead(0L) },
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
@@ -512,13 +522,13 @@ private fun TimelineArea(state: EditorUiState, viewModel: StudioViewModel, modif
                     .horizontalScroll(scroll),
             ) {
                 Column(Modifier.width(contentWidth)) {
-                    Ruler(state, pixelsPerSecond, Modifier.fillMaxWidth().height(RULER_HEIGHT), viewModel)
+                    Ruler(state, pps, scroll, Modifier.fillMaxWidth().height(RULER_HEIGHT), viewModel)
                     project.tracks.forEach { track ->
                         TrackLane(
                             track = track,
                             state = state,
                             viewModel = viewModel,
-                            pixelsPerSecond = pixelsPerSecond,
+                            pixelsPerSecond = pps,
                             modifier = Modifier.fillMaxWidth().height(TRACK_HEIGHT),
                         )
                     }
@@ -529,7 +539,13 @@ private fun TimelineArea(state: EditorUiState, viewModel: StudioViewModel, modif
 }
 
 @Composable
-private fun Ruler(state: EditorUiState, pixelsPerSecond: Float, modifier: Modifier, viewModel: StudioViewModel) {
+private fun Ruler(
+    state: EditorUiState,
+    pixelsPerSecond: Float,
+    scroll: androidx.compose.foundation.ScrollState,
+    modifier: Modifier,
+    viewModel: StudioViewModel,
+) {
     val density = LocalDensity.current.density
     val measurer = rememberTextMeasurer()
     val tickColor = MaterialTheme.colorScheme.outline
@@ -537,6 +553,7 @@ private fun Ruler(state: EditorUiState, pixelsPerSecond: Float, modifier: Modifi
     val playheadColor = StudioPalette.playhead
     val playhead = state.playheadMicros
     val project = state.project
+    val viewportPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
 
     Canvas(
         modifier
@@ -554,25 +571,37 @@ private fun Ruler(state: EditorUiState, pixelsPerSecond: Float, modifier: Modifi
             },
     ) {
         val secondPx = pixelsPerSecond * density
-        val maxSeconds = (size.width / secondPx).toInt()
-        var second = 0
-        while (second <= maxSeconds) {
+        if (secondPx <= 0f) return@Canvas
+        val scrollPx = scroll.value.toFloat()
+        // Tick steps follow the zoom so long timelines draw few labels and stay readable.
+        val steps = intArrayOf(1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200)
+        val majorStep = steps.firstOrNull { it * pixelsPerSecond >= 48f } ?: 7200
+        val minorCandidate = steps.firstOrNull { it * pixelsPerSecond >= 8f } ?: majorStep
+        val minorStep = if (majorStep % minorCandidate == 0) minorCandidate else majorStep
+        val labelFactor = kotlin.math.ceil(80f / (majorStep * pixelsPerSecond)).toInt().coerceAtLeast(1)
+        val labelStep = majorStep * labelFactor
+        val firstSecond = (((scrollPx - 120f) / secondPx / minorStep).toInt().coerceAtLeast(0)) * minorStep
+        val lastSecond = (((scrollPx + viewportPx + 120f) / secondPx).toInt()) + minorStep
+        var second = firstSecond
+        while (second <= lastSecond) {
             val x = second * secondPx
-            val major = second % 5 == 0
-            drawLine(
-                color = tickColor,
-                start = Offset(x, if (major) size.height * 0.35f else size.height * 0.65f),
-                end = Offset(x, size.height),
-                strokeWidth = if (major) 2f else 1f,
-            )
-            if (pixelsPerSecond >= 45f || major) {
-                val label = if (second % 60 == 0 && second > 0) "${second / 60}:00" else "${second}s"
-                val layout = measurer.measure(AnnotatedString(label), style = TextStyle(color = textColor, fontSize = 9.sp))
-                if (x + layout.size.width < size.width) {
-                    drawText(layout, topLeft = Offset(x + 3f, 2f))
+            val major = second % majorStep == 0
+            if (x >= -4f && x <= size.width + 4f) {
+                drawLine(
+                    color = tickColor,
+                    start = Offset(x, if (major) size.height * 0.35f else size.height * 0.65f),
+                    end = Offset(x, size.height),
+                    strokeWidth = if (major) 2f else 1f,
+                )
+                if (second % labelStep == 0) {
+                    val label = if (second >= 60) "${second / 60}:${(second % 60).toString().padStart(2, '0')}" else "${second}s"
+                    val layout = measurer.measure(AnnotatedString(label), style = TextStyle(color = textColor, fontSize = 9.sp))
+                    if (x + layout.size.width < size.width) {
+                        drawText(layout, topLeft = Offset(x + 3f, 2f))
+                    }
                 }
             }
-            second += if (major) 5 else 1
+            second += minorStep
         }
         val px = microsToX(playhead, pixelsPerSecond, density)
         drawLine(playheadColor, Offset(px, 0f), Offset(px, size.height), strokeWidth = 3f)

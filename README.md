@@ -4,7 +4,7 @@
 No subscription. No watermark. No upload. No export limits. Every feature is built in the open under
 Apache-2.0.
 
-> **Build status: 0.13.0 (early preview, active development).**
+> **Build status: 0.14.0 (early preview, active development).**
 > The planning engine, project storage, media import pipeline, GPU preview, preview audio and MP4
 > export are written. The editor is **not feature-complete yet**. See
 > [What works today](#what-works-today) and [Roadmap](#roadmap). Android-only code paths are compiled
@@ -45,7 +45,7 @@ This repository implements the specification in `Android_Creator_Studio_Master_I
 
 | Item | Value |
 | --- | --- |
-| Current build | 0.13.0 (versionCode 14), debug APK only |
+| Current build | 0.14.0 (versionCode 15), debug APK only |
 | Package | `studio.creator.app` |
 | Platform | Android 8.0+ (API 26+), target/compile SDK 35 |
 | Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) |
@@ -185,6 +185,11 @@ into the APK but not yet run on a device.
   (ruler, scrubbing, drag to move with edge snapping, tap to select, zoom, add track or color clip,
   markers), undo/redo, and panels for Clip (trim, mute, extract audio, split/duplicate/delete),
   Speed, Audio, Look, Ratio, Text and Export.
+- New in 0.14.0: **Long-video timeline fix**: the timeline zoom is capped so a long video (for
+  example 35 minutes) never makes the timeline box wider than Compose can lay out. This was the
+  crash after import shown by the 0.13.0 crash log (stack trace in the Compose measure pass, 35
+  minute 720p video on a vivo V2312). The ruler now picks tick and label steps from the zoom and
+  draws only the visible part.
 - New in 0.13.0: **Crash log and safe preview**: a dialog on the next launch shows the last crash
   with Copy log; Settings → Preview & diagnostics has a GPU preview switch and the crash log. The
   gallery picker launch is guarded and falls back to the system file browser if it fails.

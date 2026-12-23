@@ -1,6 +1,6 @@
 # Test report
 
-Date: 23 December 2026 (build 0.13.0; also 0.12.0, 0.11.0, 0.10.0, 0.9.0, 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
+Date: 23 December 2026 (build 0.14.0; also 0.13.0, 0.12.0, 0.11.0, 0.10.0, 0.9.0, 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
 Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 8.7.3, Kotlin 2.0.21.
 
 ## Commands run
@@ -16,10 +16,34 @@ Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 
 | --- | --- | --- |
 | `:core:model:test` | PASS, 99 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (11 + 9 + 10 + 14 + 7 + 7 + 10 + 8 + 10 + 13) |
 | `:core:project:test` | PASS, 11 tests, 0 failed, 0 skipped | `core/project/build/test-results/test/*.xml` (7 + 4) |
-| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,748,845 bytes, SHA-256 `8a12eab0b06364fb26653580c95c40962600d88ccea5744cf15a6564c86ee3d8`, versionName 0.13.0, versionCode 14) |
+| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,748,841 bytes, SHA-256 `a6a4a0e1bd952e484f0b0543236d79c695b5331038512e9a567d3bff227cff0b`, versionName 0.14.0, versionCode 15) |
 | Install and launch on device | NOT RUN | No device or emulator with hardware acceleration in this environment. |
 | UI interaction checks (Compose instrumentation) | NOT RUN | Requires device or emulator. |
 | GitHub Actions CI (unit tests + debug APK) | PASS | Run 50995716621 on commit `ed93296` (build 0.4.0); the 0.5.0 commit is checked by the same workflow on push. |
+
+## Changes in 0.14.0 checked by this run
+
+0.13.0's crash log arrived from a vivo V2312 (Android 15, SDK 35). The trace and steps show:
+
+- import of `43923.mp4` (53,789,228 bytes, 1280x720, 2,122,404,000 us = about 35.4 minutes) copied,
+  probed and added to the timeline with no error, then the app closed in a Compose measure pass
+  (`BoxWithConstraints` → `Column` → `RowColumnMeasurePolicy`).
+- Cause found in review: `TimelineArea` set the timeline width to `(durationSeconds + 2) *
+  pixelsPerSecond` dp = (2122 + 2) * 70 dp ≈ 148,680 dp ≈ 446,000 px at density 3. Compose
+  cannot represent a layout size above about 262,143 px, so the first layout after the clip was
+  added threw. Short clips never reach the limit, which is why only real long videos crashed.
+
+Fix in 0.14.0:
+
+- `EditorScreen` caps the zoomed timeline width at `MAX_TIMELINE_WIDTH_DP = 24,000` dp: `pps =
+  pixelsPerSecond.coerceIn(minPps, maxPps)` with `maxPps = 24,000 / totalSeconds`. A 35 minute
+  video gets about 11 dp/s instead of 70; the zoom − / ＋ buttons stay inside the same limit. The
+  timeline is always at most 24,000 dp wide, far below the Compose size limit at any density.
+- The ruler picks major, minor and label steps from the zoom (for example 1 s ticks, 5 s major
+  ticks, 10 s labels at 11 dp/s) and draws only the visible part of the timeline, so long videos
+  do not create thousands of text layouts on each draw.
+- Not verified on a device: the fix compiles and all 110 JVM tests pass. The next phone run should
+  import the same 35 minute video without closing.
 
 ## Changes in 0.13.0 checked by this run
 
