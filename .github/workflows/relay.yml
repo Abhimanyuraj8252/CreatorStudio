@@ -1,0 +1,31 @@
+name: Source relay
+on:
+  push:
+    paths:
+      - '.github/workflows/relay.yml'
+permissions:
+  contents: write
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply source archive
+        run: |
+          set -euo pipefail
+          curl -fsSL 'https://tmpfiles.org/w3A84E7Xl4Ld/cs_src_0150.tar.gz' -o /tmp/page.html
+          URL=$(grep -oE "https://tmpfiles.org/dl/[^\"' <>]+" /tmp/page.html | head -1)
+          echo "Download URL: $URL"
+          curl -fsSL "$URL" -o /tmp/cs_src_0150.tar.gz
+          echo "08db8b3bff897ab3dbc34dbce1ec74ddcdf65341bad6f1aa6658b4bcb303193a  /tmp/cs_src_0150.tar.gz" | sha256sum -c -
+          rm -rf /tmp/cs_src && mkdir -p /tmp/cs_src
+          tar -xzf /tmp/cs_src_0150.tar.gz -C /tmp/cs_src
+          cp -a /tmp/cs_src/. "$GITHUB_WORKSPACE/"
+          git rm -q .github/workflows/relay.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -q -m 'Apply 0.15.0 source: zoomable viewport timeline, drag trim handles, context tool dock'
+          git push origin HEAD:main
