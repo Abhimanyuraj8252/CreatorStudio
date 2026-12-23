@@ -4,7 +4,7 @@
 No subscription. No watermark. No upload. No export limits. Every feature is built in the open under
 Apache-2.0.
 
-> **Build status: 0.14.0 (early preview, active development).**
+> **Build status: 0.15.0 (early preview, active development).**
 > The planning engine, project storage, media import pipeline, GPU preview, preview audio and MP4
 > export are written. The editor is **not feature-complete yet**. See
 > [What works today](#what-works-today) and [Roadmap](#roadmap). Android-only code paths are compiled
@@ -45,7 +45,7 @@ This repository implements the specification in `Android_Creator_Studio_Master_I
 
 | Item | Value |
 | --- | --- |
-| Current build | 0.14.0 (versionCode 15), debug APK only |
+| Current build | 0.15.0 (versionCode 16), debug APK only |
 | Package | `studio.creator.app` |
 | Platform | Android 8.0+ (API 26+), target/compile SDK 35 |
 | Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) |
@@ -185,6 +185,16 @@ into the APK but not yet run on a device.
   (ruler, scrubbing, drag to move with edge snapping, tap to select, zoom, add track or color clip,
   markers), undo/redo, and panels for Clip (trim, mute, extract audio, split/duplicate/delete),
   Speed, Audio, Look, Ratio, Text and Export.
+- New in 0.15.0: **Editing experience pass**. The timeline is now a viewport canvas with free zoom
+  from 0.1 to 300 dp per second (slider, −/＋, Fit and two-finger pinch), so a 35 minute video can
+  be zoomed out to minutes or in to single seconds; the old width cap is gone. Selected clips show
+  two white trim handles that can be dragged directly, clips can be dragged to move with edge
+  snapping, empty lanes pan on drag and set the playhead on tap, and a time chip follows a drag.
+  The bottom dock is now context-aware like modern editors: with no clip selected it shows Media,
+  Audio, Text, Color, Ratio and Export; with a video selected it shows video tools (Split, Trim,
+  Speed, Volume, Look, Extract, Mute, Copy, Delete); audio, photo, text and color clips get their
+  own tool sets. Panels that do not apply to a newly selected clip close automatically. Volume and
+  fades use sliders with a live dB / seconds readout and quick dB presets.
 - New in 0.14.0: **Long-video timeline fix**: the timeline zoom is capped so a long video (for
   example 35 minutes) never makes the timeline box wider than Compose can lay out. This was the
   crash after import shown by the 0.13.0 crash log (stack trace in the Compose measure pass, 35

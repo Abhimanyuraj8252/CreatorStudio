@@ -200,7 +200,7 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(22.dp))
                 Text(
-                    "Build 0.14.0 · Projects and media stay on this device. No account, no ads, no watermark.",
+                    "Build 0.15.0 · Projects and media stay on this device. No account, no ads, no watermark.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

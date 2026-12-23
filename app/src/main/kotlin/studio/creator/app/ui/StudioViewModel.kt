@@ -1232,8 +1232,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val clip = clipId?.let { state.project.findClip(it)?.second }
             val textClip = clip?.takeIf { it.kind == ClipKind.TEXT }
             val style = textClip?.textStyle
+            // Close a panel that does not apply to the newly selected clip kind.
+            val panelStillValid = when (state.panel) {
+                EditorPanel.NONE, EditorPanel.RATIO, EditorPanel.EXPORT -> true
+                EditorPanel.TEXT -> clip == null || clip.kind == ClipKind.TEXT
+                EditorPanel.SPEED, EditorPanel.CLIP -> clip != null
+                EditorPanel.AUDIO -> clip?.kind == ClipKind.AUDIO || clip?.kind == ClipKind.VIDEO
+                EditorPanel.LOOK -> clip?.kind == ClipKind.VIDEO || clip?.kind == ClipKind.IMAGE
+            }
             state.copy(
                 selectedClipId = clipId,
+                panel = if (panelStillValid) state.panel else EditorPanel.NONE,
                 speedInput = clip?.let { defaultSpeedText(it.speed) } ?: state.speedInput,
                 speedReverse = clip?.speed is SpeedSpec.Reverse,
                 speedError = null,
@@ -1332,6 +1341,24 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         } else newStartMicros.coerceAtLeast(0L)
         if (target == clip.timelineStartMicros) return
         applyCommand(EditorCommand.MoveClip(clipId, target))
+    }
+
+    /** Commits a trim made with the timeline handles (start and end are timeline microseconds). */
+    fun trimClipTo(clipId: String, newStartMicros: Long, newEndMicros: Long) {
+        val project = _editor.value?.project ?: return
+        val clip = project.findClip(clipId)?.second ?: return
+        val start = newStartMicros.coerceAtLeast(0L)
+        val end = newEndMicros.coerceAtLeast(start + 100_000L)
+        if (start == clip.timelineStartMicros && end == clip.timelineEndMicros) return
+        applyCommand(EditorCommand.TrimClip(clipId, start, end - start))
+        val trimmed = _editor.value?.project?.findClip(clipId)?.second ?: return
+        update {
+            it.copy(
+                trimStartInput = formatSeconds(trimmed.timelineStartMicros),
+                trimEndInput = formatSeconds(trimmed.timelineEndMicros),
+                trimError = null,
+            )
+        }
     }
 
     // ---------------------------------------------------------------- speed panel

@@ -1,6 +1,6 @@
 # Test report
 
-Date: 23 December 2026 (build 0.14.0; also 0.13.0, 0.12.0, 0.11.0, 0.10.0, 0.9.0, 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
+Date: 23 December 2026 (build 0.15.0; also 0.14.0, 0.13.0, 0.12.0, 0.11.0, 0.10.0, 0.9.0, 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.1, 0.3.0, 0.2.0 on 22 December 2026 and 0.1.0 on 21 December 2026). Environment: Linux x86_64, 2 vCPU, 4 GB RAM, no Android device or emulator.
 Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 8.7.3, Kotlin 2.0.21.
 
 ## Commands run
@@ -16,10 +16,44 @@ Toolchain: JDK 17, Gradle 8.9, Android SDK Platform 35, Build-Tools 35.0.0, AGP 
 | --- | --- | --- |
 | `:core:model:test` | PASS, 99 tests, 0 failed, 0 skipped | `core/model/build/test-results/test/*.xml` (11 + 9 + 10 + 14 + 7 + 7 + 10 + 8 + 10 + 13) |
 | `:core:project:test` | PASS, 11 tests, 0 failed, 0 skipped | `core/project/build/test-results/test/*.xml` (7 + 4) |
-| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (9,748,841 bytes, SHA-256 `a6a4a0e1bd952e484f0b0543236d79c695b5331038512e9a567d3bff227cff0b`, versionName 0.14.0, versionCode 15) |
+| `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (10,285,729 bytes, SHA-256 `f7f6a4816d80881db5f961164b65d277948768584bd6fc155bae0fb10c81561e`, versionName 0.15.0, versionCode 16) |
 | Install and launch on device | NOT RUN | No device or emulator with hardware acceleration in this environment. |
 | UI interaction checks (Compose instrumentation) | NOT RUN | Requires device or emulator. |
 | GitHub Actions CI (unit tests + debug APK) | PASS | Run 50995716621 on commit `ed93296` (build 0.4.0); the 0.5.0 commit is checked by the same workflow on push. |
+
+## Changes in 0.15.0 checked by this run
+
+The 0.14.0 build fit on the phone but the feedback was that editing is hard: the timeline could not
+be zoomed freely on a long video, only text boxes could trim, and the tool dock was one long flat
+row that did not follow the selected clip.
+
+Changes in 0.15.0:
+
+- New `ui/EditorTimeline.kt`: the timeline is drawn in a viewport-sized canvas and scrolled by a
+  pixel offset, so the layout node is never wider than the screen. The 24,000 dp width cap from
+  0.14.0 is removed. Zoom range is 0.1 to 300 dp per second with a log slider, − / ＋ buttons,
+  a Fit button and two-finger pinch that zooms around the fingers. Only visible ruler ticks, clip
+  tiles, waveform bars and labels are drawn (each capped), so long timelines stay cheap.
+- The ruler shows 0.1 s / 0.2 s steps when zoomed in and minutes when zoomed out. The playhead
+  follows playback and jumps into view.
+- Direct manipulation: drag a selected clip's white handles to trim left/right with a live preview
+  and a start–end time chip, drag a clip to move it with snapping on release, drag an empty lane
+  to pan (the gesture yields to the track list scroll when vertical), tap an empty lane to
+  deselect and move the playhead, drag the ruler to scrub. Trims commit through
+  `StudioViewModel.trimClipTo` → `EditorCommand.TrimClip` (one undoable edit).
+- `EditorScreen` context dock: tools depend on the selected clip. No selection: Media, Audio,
+  Text, Color, Ratio, Export. Video: Split, Trim, Speed, Volume, Look, Extract (disabled when the
+  video has no sound), Mute, Copy, Delete, Media, Ratio, Export. Audio: Split, Trim, Speed, Volume,
+  Mute, Copy, Delete, Media, Ratio, Export. Photo: Split, Trim, Look, Copy, Delete. Text: Edit text,
+  Split, Trim, Copy, Delete. Color: Split, Trim, Copy, Delete. A selection header shows the clip
+  name, kind, duration and a Deselect button. `selectClip` closes a panel that does not apply to
+  the new clip kind.
+- `AudioPanel` now uses sliders: volume from −60 to +12 dB with a one-decimal readout and the
+  existing quick dB chips, plus fade-in and fade-out sliders capped at half the clip (max 5 s).
+  Apply still commits one undoable edit.
+- Not verified on a device: no device or emulator is available here. The code compiles, the 110
+  JVM tests pass, and the debug APK builds. Pinch zoom, drag trim and the context dock need a
+  phone check.
 
 ## Changes in 0.14.0 checked by this run
 

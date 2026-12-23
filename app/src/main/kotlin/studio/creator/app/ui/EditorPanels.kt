@@ -254,6 +254,8 @@ private fun speedPrediction(input: String, reverse: Boolean, clip: Clip): String
     }
 }
 
+private fun oneDecimal(value: Float): String = String.format(java.util.Locale.US, "%.1f", value)
+
 @Composable
 private fun AudioPanel(state: EditorUiState, viewModel: StudioViewModel) {
     val clip = state.selectedClip
@@ -263,7 +265,7 @@ private fun AudioPanel(state: EditorUiState, viewModel: StudioViewModel) {
             .verticalScroll(rememberScrollState())
             .padding(14.dp),
     ) {
-        PanelHeader("Clip audio", "Volume, fades, mute and audio extraction apply to preview playback and to exports.", "◉", StudioAccents.Teal)
+        PanelHeader("Volume & fades", "Drag the sliders, then tap Apply. Preview playback and export use the same sound.", "◉", StudioAccents.Teal)
         if (clip == null) {
             EmptySelectionHint("Select an audio clip, or a video clip with sound, on the timeline.")
             return@Column
@@ -300,18 +302,22 @@ private fun AudioPanel(state: EditorUiState, viewModel: StudioViewModel) {
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            when {
-                clip.kind == ClipKind.AUDIO -> "Audio clip · ${formatClock(Micros(clip.timelineDurationMicros))} on the timeline."
-                else -> "Video sound (waveform is on the video clip) · ${formatClock(Micros(clip.timelineDurationMicros))} on the timeline."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(8.dp))
-        Text("Volume", style = MaterialTheme.typography.labelLarge)
-        Spacer(Modifier.height(4.dp))
+
+        val volume = state.volumeInput.trim().toFloatOrNull()
+            ?.takeIf { it.isFinite() }
+            ?.coerceIn(AudioMath.MIN_VOLUME_DB, AudioMath.MAX_VOLUME_DB)
+            ?: clip.volumeDb.coerceIn(AudioMath.MIN_VOLUME_DB, AudioMath.MAX_VOLUME_DB)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Volume", style = MaterialTheme.typography.labelLarge)
+            Text("${oneDecimal(volume)} dB", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        }
+        Slider(
+            value = volume,
+            onValueChange = { viewModel.updateVolumeInput(oneDecimal(it)) },
+            valueRange = AudioMath.MIN_VOLUME_DB..AudioMath.MAX_VOLUME_DB,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -324,53 +330,46 @@ private fun AudioPanel(state: EditorUiState, viewModel: StudioViewModel) {
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
-            value = state.volumeInput,
-            onValueChange = viewModel::updateVolumeInput,
-            label = { Text("Volume (dB, ${AudioMath.MIN_VOLUME_DB.toInt()} to +${AudioMath.MAX_VOLUME_DB.toInt()})") },
-            singleLine = true,
-            isError = state.audioError != null,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            shape = FIELD_SHAPE,
+
+        val maxFade = (clip.timelineDurationMicros / 1_000_000f / 2f).coerceIn(0.1f, 5f)
+        val fadeIn = state.fadeInInput.trim().toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, maxFade)
+            ?: (clip.fadeInMicros / 1_000_000f).toFloat().coerceIn(0f, maxFade)
+        val fadeOut = state.fadeOutInput.trim().toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, maxFade)
+            ?: (clip.fadeOutMicros / 1_000_000f).toFloat().coerceIn(0f, maxFade)
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Fade in", style = MaterialTheme.typography.labelLarge)
+            Text("${oneDecimal(fadeIn)} s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(
+            value = fadeIn,
+            onValueChange = { viewModel.updateFadeInInput(oneDecimal(it)) },
+            valueRange = 0f..maxFade,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = state.fadeInInput,
-                onValueChange = viewModel::updateFadeInInput,
-                label = { Text("Fade in (s)") },
-                singleLine = true,
-                isError = state.audioError != null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = FIELD_SHAPE,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            OutlinedTextField(
-                value = state.fadeOutInput,
-                onValueChange = viewModel::updateFadeOutInput,
-                label = { Text("Fade out (s)") },
-                singleLine = true,
-                isError = state.audioError != null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = FIELD_SHAPE,
-                modifier = Modifier.weight(1f),
-            )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Fade out", style = MaterialTheme.typography.labelLarge)
+            Text("${oneDecimal(fadeOut)} s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Slider(
+            value = fadeOut,
+            onValueChange = { viewModel.updateFadeOutInput(oneDecimal(it)) },
+            valueRange = 0f..maxFade,
+            modifier = Modifier.fillMaxWidth(),
+        )
         state.audioError?.let { error ->
             Spacer(Modifier.height(4.dp))
             Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
-        Spacer(Modifier.height(8.dp))
-        GradientButton(text = "Apply audio", glyph = "✓", onClick = { viewModel.applyClipAudio() }, compact = true)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Fades are linear and measured in timeline seconds. Clip length ${formatClock(Micros(clip.timelineDurationMicros))}.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GradientButton(text = "Apply audio", glyph = "✓", onClick = { viewModel.applyClipAudio() }, compact = true)
+            Text(
+                "Clip length ${formatClock(Micros(clip.timelineDurationMicros))}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -887,7 +886,7 @@ private fun ClipPanel(state: EditorUiState, viewModel: StudioViewModel) {
         Spacer(Modifier.height(10.dp))
         Text("Trim on timeline", style = MaterialTheme.typography.labelLarge)
         Text(
-            "Enter the new start and end time of the clip. The source window follows the cut; the other clips do not move.",
+            "Drag the white handles on the clip in the timeline, or type the start and end time here. The source window follows the cut; the other clips do not move.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

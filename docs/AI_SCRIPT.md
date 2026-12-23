@@ -46,11 +46,17 @@ each tool can use its own model.
 - The chat reply parsing and the timeline apply code are covered by JVM tests.
 - The old `AiScriptScreen.kt` file was removed; `AiToolsScreen.kt` replaces it.
 
+## Build 0.15.0
+
+0.15.0 does not change the AI tools. It is the editing experience pass: a viewport-canvas timeline
+with free zoom (0.1–300 dp/s, slider, buttons, Fit, pinch), drag trim handles, clip move with
+snapping, lane pan and seek, a context-aware tool dock by clip kind, and volume/fade sliders.
+
 ## Build 0.14.0
 
 0.14.0 does not change the AI tools. It fixes the import crash found with the 0.13.0 crash log: the
 timeline width is capped and the ruler only draws visible ticks, so a long video (35 minutes) no
-longer exceeds the Compose layout limit. CI and the latest-debug release build from this commit.
+longer exceeds the Compose layout limit.
 
 ## Build 0.13.0
 
